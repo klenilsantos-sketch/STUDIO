@@ -1,0 +1,122 @@
+{
+  "versao": "2.0.0",
+  "motores": {
+    "segmentacao": {
+      "id": "segmentacao",
+      "nome": "Motor de Segmentação e Análise Regional",
+      "finalidade": "Detectar pele (YCbCr), sulcos/rugas, brilho capilar e auditar se há informação real antes de reconstruir detalhes.",
+      "estado": "ativo",
+      "habilitado": true,
+      "tecnologia": "Matemática / Visão Computacional CPU (YCbCr + Gradiente Direcional)",
+      "biblioteca_modelo": "Python / NumPy (sem modelo neural externo)",
+      "compatibilidade_android": "100% compatível em CPU ARM64/ARMv7",
+      "arquivo_codigo": "engine/segmentation.py",
+      "parametros": {
+        "limiar_contraste_detalhe": 3.5,
+        "lado_minimo_detalhe_px": 6
+      }
+    },
+    "rejuvenescimento_facial": {
+      "id": "rejuvenescimento_facial",
+      "nome": "Motor de Rejuvenescimento Facial",
+      "finalidade": "Atenuar rugas e linhas de expressão (testa, olhos, bochechas, mandíbula) preservando poros naturais, contorno e expressão.",
+      "estado": "ativo",
+      "habilitado": true,
+      "tecnologia": "Separação de Frequências + Atenuação Direcional de Sulcos + Lift Radial",
+      "biblioteca_modelo": "Python / NumPy / Pillow",
+      "compatibilidade_android": "100% compatível em CPU Android (~25-180 ms)",
+      "arquivo_codigo": "engine/facial_rejuvenation.py",
+      "parametros": {
+        "reducao_rugas": 0.65,
+        "preservacao_poros": 0.8,
+        "correcao_manchas": 0.48,
+        "ajuste_contorno": 0.28,
+        "preservacao_expressao": 0.88
+      }
+    },
+    "reconstrucao_pele": {
+      "id": "reconstrucao_pele",
+      "nome": "Motor de Reconstrução e Tratamento de Pele",
+      "finalidade": "Uniformizar tonalidades, atenuar manchas, reparar pequenas imperfeições locais e suavizar transições sem aspecto plástico.",
+      "estado": "ativo",
+      "habilitado": true,
+      "tecnologia": "Filtro Bilateral Preservador de Poros + YCbCr + Inpainting por Anel",
+      "biblioteca_modelo": "Python / NumPy",
+      "compatibilidade_android": "100% compatível em CPU Android",
+      "arquivo_codigo": "engine/skin_reconstruction.py",
+      "parametros": {
+        "uniformizacao_tom": 0.55,
+        "suavizacao_bilateral": 0.45,
+        "reducao_manchas": 0.52,
+        "preservacao_textura": 0.82
+      }
+    },
+    "cabelo": {
+      "id": "cabelo",
+      "nome": "Motor de Cabelo",
+      "finalidade": "Ajustar volume, contorno, tonalidade/pigmentação (incluindo redução de fios brancos preservando brilho) e definição de fios.",
+      "estado": "ativo",
+      "habilitado": true,
+      "tecnologia": "Remapeamento Capilar + Crominância Preservando Brilho Especular + Passa-Alta",
+      "biblioteca_modelo": "Python / NumPy",
+      "compatibilidade_android": "100% compatível em CPU Android",
+      "arquivo_codigo": "engine/hair_engine.py",
+      "parametros": {
+        "ajuste_volume": 0.06,
+        "intensidade_cor": 0.35,
+        "reducao_fios_brancos": 0.5,
+        "definicao_fios": 0.45,
+        "correcao_contorno": 0.35
+      }
+    },
+    "proporcoes_corporais": {
+      "id": "proporcoes_corporais",
+      "nome": "Motor de Proporções Corporais",
+      "finalidade": "Ajustar tronco, ombros, braços, antebraços, mãos, pelve, quadris, coxas, joelhos, pernas e pés respeitando postura e juntas.",
+      "estado": "ativo",
+      "habilitado": true,
+      "tecnologia": "Remapeamento Inverso Ancorado em Articulações + Curva Hermite",
+      "biblioteca_modelo": "Python / NumPy / OpenCV (cv2.remap)",
+      "compatibilidade_android": "100% compatível em CPU Android",
+      "arquivo_codigo": "engine/body_proportions.py",
+      "parametros": {
+        "ajuste_tronco": 1.0,
+        "ajuste_ombros": 1.0,
+        "ajuste_membros": 1.0,
+        "ajuste_quadris": 1.0
+      }
+    },
+    "reconstrucao_detalhes": {
+      "id": "reconstrucao_detalhes",
+      "nome": "Motor de Reconstrução de Detalhes",
+      "finalidade": "Reforçar definição de olhos, sobrancelhas, nariz, lábios, orelhas, mãos e pés apenas quando houver informação real nos pixels.",
+      "estado": "ativo",
+      "habilitado": true,
+      "tecnologia": "Realce Adaptativo Anti-Ruído com Auditoria Anti-Alucinação",
+      "biblioteca_modelo": "Python / NumPy",
+      "compatibilidade_android": "100% compatível em CPU Android",
+      "arquivo_codigo": "engine/detail_reconstruction.py",
+      "parametros": {
+        "nitidez_olhos_labios": 0.45,
+        "contraste_microdetalhes": 0.35,
+        "suavizacao_transicoes": 0.42,
+        "lado_minimo_px": 6,
+        "contraste_minimo_std": 3.5
+      }
+    },
+    "ia_local": {
+      "id": "ia_local",
+      "nome": "Ponte de IA Local Compacta (ONNX / TFLite)",
+      "finalidade": "Executar opcionalmente modelos neurais compactos (.onnx/.tflite) em CPU quando instalados; nunca simula IA.",
+      "estado": "aguardando_modelo_ou_runtime",
+      "habilitado": false,
+      "tecnologia": "Inferência Neural Local em CPU (ONNX Runtime / TFLite)",
+      "biblioteca_modelo": "onnxruntime / tflite-runtime + arquivo em models/local_ai/",
+      "compatibilidade_android": "Compatível apenas em ARM64 (>= 3 GB RAM) se empacotado no APK",
+      "arquivo_codigo": "engine/local_ai_bridge.py",
+      "parametros": {
+        "usar_se_disponivel": false
+      }
+    }
+  }
+}

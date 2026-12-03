@@ -1,0 +1,349 @@
+export type MaskLayerType = 'corporal' | 'esqueleto' | 'muscular' | 'facial' | 'cabelo';
+export type MaskToolType = 'pincel_criacao' | 'pincel_remocao' | 'borracha';
+export type MaskViewMode = 'colorida' | 'contorno' | 'sobreposta';
+export type StudioMode = 'mascara' | 'articulacao';
+export type OrientationMode = 'auto' | 'retrato' | 'paisagem';
+
+export interface AnatomicalRegionDef {
+  id_regiao: string;
+  nome_exibicao: string;
+  camada: MaskLayerType;
+  cor_rgb: [number, number, number];
+  lado: 'centro' | 'esquerdo' | 'direito' | 'bilateral';
+  grupo_parametro: string;
+  visivel_em_posturas: string[];
+  conectada_com: string[];
+}
+
+export interface MaskStroke {
+  x: number;
+  y: number;
+  r: number;
+  tipo: 'adicionar';
+}
+
+export interface MaskRegionState {
+  id_regiao: string;
+  nome_exibicao: string;
+  camada: MaskLayerType;
+  cor_rgb: [number, number, number];
+  lado: string;
+  grupo_parametro: string;
+  ativa: boolean;
+  bloqueada: boolean;
+  visivel: boolean;
+  modo_visualizacao: MaskViewMode;
+  transparencia: number;
+  intensidade: number;
+  margem_px: number;
+  margem_proporcional: number;
+  suavizacao_borda: number;
+  tolerancia: number;
+  area_protecao: number;
+  limite_deformacao: number;
+  centro_x: number;
+  centro_y: number;
+  raio_x: number;
+  raio_y: number;
+  concluida?: boolean;
+  tracos: MaskStroke[];
+}
+
+export interface JointPointState {
+  id_ponto: string;
+  nome_exibicao: string;
+  lado: string;
+  regiao_associada: string;
+  x: number;
+  y: number;
+  precisao: number;
+  bloqueado: boolean;
+  excluido: boolean;
+}
+
+export interface RegionAgeParams {
+  largura: number;
+  altura: number;
+  proporcao: number;
+  deslocamento_y: number;
+  escala: number;
+  intensidade: number;
+  limite_deformacao: number;
+  suavizacao: number;
+  interpolacao: string;
+}
+
+export interface AgeProfile {
+  idade: number;
+  rotulo: string;
+  personalizado: boolean;
+  observacao: string;
+  regioes: Record<string, RegionAgeParams>;
+  motores?: Record<string, Record<string, unknown>>;
+}
+
+export interface QualityEvaluationReport {
+  pontuacao_geral: number;
+  classificacao: 'alta_qualidade_cpu' | 'boa_com_ressalvas' | 'revisao_recomendada';
+  preservacao_textura_poros: number;
+  preservacao_identidade_estrutural: number;
+  suavidade_transicoes: number;
+  consistencia_iluminacao: number;
+  pixels_bloqueados_alterados: number;
+  invariancia_areas_bloqueadas: boolean;
+  pixels_editados_avaliados: number;
+  tempo_ms: number;
+  pico_memoria_kb: number;
+  observacoes_honestas: string[];
+}
+
+export interface CapabilityStateMatrix {
+  efetivamente_implementada: string[];
+  implementada_parcialmente: string[];
+  depende_de_modelos_adicionais: string[];
+  incompativel_com_hardware_cpu_android: string[];
+}
+
+export interface TechnicalReport {
+  versao_motor?: string;
+  bibliotecas_utilizadas: string[];
+  versoes_efetivas: Record<string, string>;
+  arquivos_executados: string[];
+  funcoes_executadas: string[];
+  mascaras_utilizadas: string[];
+  articulacoes_utilizadas: string[];
+  idade_referencia: number | null;
+  idade_selecionada: number;
+  direcao_etaria?: string;
+  parametros_aplicados: Record<string, RegionAgeParams>;
+  operacoes_geometricas_realizadas: string[];
+  redimensionamentos_realizados: Array<{
+    regiao: string;
+    escala_x_aplicada: number;
+    escala_y_aplicada: number;
+    centro_px: [number, number];
+  }>;
+  interpolacoes_realizadas: string[];
+  avisos_restricoes: string[];
+  sequencia_processamento: string[];
+  resolucao_original: [number, number];
+  resolucao_final: [number, number];
+  tempo_processamento_ms: number;
+  motores_executados?: string[];
+  pico_memoria_kb?: number;
+  limitacoes_informacao?: string[];
+  parametros_motores_aplicados?: Record<string, unknown>;
+  avaliacao_qualidade?: QualityEvaluationReport | null;
+  matriz_capacidades?: CapabilityStateMatrix;
+}
+
+export interface ErrorReport {
+  ocorreu_erro: boolean;
+  mensagem?: string;
+  nome_erro?: string;
+  tipo_erro?: string;
+  arquivo_envolvido?: string;
+  funcao_envolvida?: string;
+  etapa_processamento?: string;
+  momento_ocorrencia?: string;
+  causa_identificada?: string;
+  detalhes_tecnicos?: string;
+  possivel_solucao?: string;
+}
+
+export interface HistoryConfigItem {
+  id: string;
+  origem_id: string | null;
+  versao: number;
+  titulo: string;
+  criado_em: string;
+  idade_utilizada: number;
+  idade_referencia: number | null;
+  postura: string;
+  parametros: Record<string, RegionAgeParams>;
+  mascaras: MaskRegionState[];
+  identificacoes_regioes: string[];
+  articulacoes: JointPointState[];
+  opcoes: Record<string, unknown>;
+  bibliotecas_versoes: Record<string, string>;
+  sequencia_operacoes: string[];
+  relatorio_tecnico: TechnicalReport;
+}
+
+export interface ProjectFileMeta {
+  caminho: string;
+  nome: string;
+  categoria: string;
+  finalidade: string;
+  relacionados: string[];
+  tipo_recarga: string;
+  par_interface?: string | null;
+  par_funcional?: string | null;
+  tamanho_bytes: number;
+  linhas: number;
+  funcoes: string[];
+  classes: string[];
+  dependencias: string[];
+}
+
+export interface BackupEntry {
+  id: string;
+  categoria: string;
+  origem: string;
+  motivo: string;
+  criado_em: string;
+  arquivos: Array<{
+    caminho: string;
+    sha256: string;
+    tamanho_bytes: number;
+  }>;
+}
+
+export interface CustomFunctionRecord {
+  slug: string;
+  nome: string;
+  descricao: string;
+  area_destino: string;
+  dependencias: string[];
+  caminho_funcional: string;
+  caminho_interface: string | null;
+  requer_recompilacao_apk: boolean;
+  criado_em: string;
+  ativa: boolean;
+}
+
+export interface LibraryInfo {
+  nome: string;
+  versao_especificada: string;
+  versao_instalada: string | null;
+  estado: string;
+  finalidade: string;
+  arquivos: string[];
+  compatibilidade_android: string;
+  erros_conhecidos: string;
+}
+
+export interface EngineFunctionDoc {
+  nome: string;
+  nome_completo: string;
+  classe_pai: string | null;
+  assinatura: string;
+  linha_inicio: number;
+  linha_fim: number;
+  docstring_completa: string;
+  secoes_doc: Record<string, string>;
+  codigo_funcao: string;
+}
+
+export interface EngineRestrictionRule {
+  id: string;
+  titulo: string;
+  obrigatoria: boolean;
+  o_que_impede: string;
+  por_que_existe: string;
+  funcao_que_aplica: string;
+  parametros_modificaveis: string[];
+  consequencia_ao_alterar: string;
+  natureza: string;
+}
+
+export interface EngineFileInspection {
+  caminho: string;
+  linhas: number;
+  cabecalho_comentarios: string[];
+  versao_motor?: string | null;
+  funcoes_detalhadas: EngineFunctionDoc[];
+  classes: string[];
+  dependencias: string[];
+  restricoes?: EngineRestrictionRule[];
+  regras_config?: Record<string, unknown>;
+  componentes_afetados: Array<{ caminho: string; papel: string }>;
+}
+
+export interface EngineTestCheck {
+  id: string;
+  titulo: string;
+  aprovado: boolean;
+  detalhe: string;
+}
+
+export interface EngineTestResult {
+  aprovado: boolean;
+  versao_motor_testada: string;
+  mensagem: string;
+  checks: EngineTestCheck[];
+  erros: string[];
+  avisos: string[];
+  metricas_demo?: {
+    resolucao: string;
+    tempo_ms: number;
+    pixels_editados_alterados: number;
+    pixels_bloqueados_alterados: number;
+    redimensionamentos: Array<Record<string, unknown>>;
+    versao_relatorio: string;
+  };
+}
+
+export interface EngineVersionEntry {
+  id: string;
+  versao_motor: string;
+  titulo: string;
+  motivo: string;
+  criado_em: string;
+  backup_id?: string | null;
+  arquivos_alterados: string[];
+  hashes: Record<string, string>;
+  diferenca_resumo?: string;
+}
+
+export interface EngineStatus {
+  versao_ativa: string;
+  hashes: Record<string, string>;
+  confirmado_em: string;
+  componentes_afetados: Array<{ caminho: string; papel: string }>;
+  tem_original: boolean;
+}
+
+export interface LocalAiDiagnostic {
+  tem_onnxruntime: boolean;
+  tem_tflite: boolean;
+  modelos_encontrados: Array<{ arquivo: string; formato?: string; tamanho_mb: number }>;
+  disponivel_para_inferencia: boolean;
+  estado: string;
+  mensagem: string;
+  matriz_capacidades?: CapabilityStateMatrix;
+}
+
+export interface EngineModuleConfig {
+  id: string;
+  nome: string;
+  finalidade: string;
+  estado: string;
+  habilitado: boolean;
+  tecnologia: string;
+  biblioteca_modelo: string;
+  compatibilidade_android: string;
+  arquivo_codigo: string;
+  aceleracao_atual?: string;
+  parametros: Record<string, unknown>;
+  diagnostico_ia_local?: LocalAiDiagnostic;
+}
+
+export interface EngineModuleTestResult {
+  aprovado: boolean;
+  motor_id: string;
+  tempo_ms: number;
+  pico_memoria_kb: number;
+  detalhes: string;
+  operacoes?: string[];
+  limitacoes?: string[];
+}
+
+export interface MatrixAndroidCpuItem {
+  categoria: string;
+  exemplos: string;
+  viabilidade_android_cpu: string;
+  impacto_apk: string;
+  ram_estimada: string;
+  observacao: string;
+}

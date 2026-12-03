@@ -1,0 +1,31 @@
+# ==============================================================================
+# Nome do arquivo: requirements.txt
+# Caminho: /requirements.txt
+# Finalidade: Listar todas as bibliotecas Python reais necessárias para executar
+#             o aplicativo STUDIO ANDROID CPU no Android (via Buildozer/p4a)
+#             e em ambiente desktop de testes, separando dependências obrigatórias
+#             de runtime e dependências opcionais de IA local em CPU.
+# O que ele controla: Versões e receitas de dependências Python offline.
+# Quais partes utilizam: Buildozer (compilação APK), Gerenciador de Bibliotecas.
+# ==============================================================================
+
+# --- OBRIGATÓRIAS PARA INTERFACE E MOTOR CPU OFFLINE ---
+# Framework de interface gráfica multiplataforma compatível com Android (Kivy)
+kivy==2.3.0
+
+# Manipulação de imagens, carregamento, salvamento e redimensionamento base
+pillow==10.4.0
+
+# Operações matemáticas matriciais em CPU para separação de frequências,
+# filtro bilateral, mapas YCbCr de pele/cabelo e deformação de malha
+numpy==1.26.4
+
+# Processamento geométrico e filtros em CPU (remap, suavização, bordas)
+# Observação Android: no Buildozer usa-se a receita "opencv" do python-for-android
+opencv-python-headless==4.10.0.84
+
+# --- OPCIONAIS PARA IA LOCAL REAL EM CPU (DESATIVADAS POR PADRÃO NO APK BASE) ---
+# Para ativar inferência neural local real sem internet, é obrigatório incluir
+# receita ARM64 compatível no buildozer.spec e pesos .onnx/.tflite em models/local_ai/:
+# onnxruntime==1.19.2
+# tflite-runtime==2.14.0

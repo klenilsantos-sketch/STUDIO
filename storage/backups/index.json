@@ -1,0 +1,121 @@
+[
+  {
+    "id": "bkp_20261203_113027_5b9d18",
+    "categoria": "completo",
+    "origem": "inicial_original",
+    "motivo": "Snapshot original preservado na inicialização do sistema",
+    "criado_em": "2026-12-03 11:30:27",
+    "arquivos": [
+      {
+        "caminho": "app/__init__.py",
+        "sha256": "a0832121da4a",
+        "tamanho_bytes": 503
+      },
+      {
+        "caminho": "app/backup_manager.py",
+        "sha256": "7b40ea7b2a2a",
+        "tamanho_bytes": 11247
+      },
+      {
+        "caminho": "app/customization_center.py",
+        "sha256": "5bee36e021ad",
+        "tamanho_bytes": 16105
+      },
+      {
+        "caminho": "app/function_creator.py",
+        "sha256": "21d8d2a5567e",
+        "tamanho_bytes": 6471
+      },
+      {
+        "caminho": "app/history_manager.py",
+        "sha256": "1794aa89180c",
+        "tamanho_bytes": 5136
+      },
+      {
+        "caminho": "app/joints_manager.py",
+        "sha256": "823acdf70272",
+        "tamanho_bytes": 7298
+      },
+      {
+        "caminho": "app/library_manager.py",
+        "sha256": "fd8970439616",
+        "tamanho_bytes": 5112
+      },
+      {
+        "caminho": "app/main.py",
+        "sha256": "02e52d5c7aa4",
+        "tamanho_bytes": 3246
+      },
+      {
+        "caminho": "app/masks_manager.py",
+        "sha256": "b2c69cea9570",
+        "tamanho_bytes": 13099
+      },
+      {
+        "caminho": "app/reports_manager.py",
+        "sha256": "4819258c61ff",
+        "tamanho_bytes": 4260
+      },
+      {
+        "caminho": "app/ui_principal.py",
+        "sha256": "745b3970ba85",
+        "tamanho_bytes": 12371
+      },
+      {
+        "caminho": "app/zip_exporter.py",
+        "sha256": "e98b8d0bd1df",
+        "tamanho_bytes": 6862
+      },
+      {
+        "caminho": "buildozer.spec",
+        "sha256": "78d242ab741d",
+        "tamanho_bytes": 2725
+      },
+      {
+        "caminho": "engine/__init__.py",
+        "sha256": "676b7e29239d",
+        "tamanho_bytes": 620
+      },
+      {
+        "caminho": "engine/age_engine.py",
+        "sha256": "6c47608a24ef",
+        "tamanho_bytes": 12042
+      },
+      {
+        "caminho": "engine/age_model.py",
+        "sha256": "9180a3d95b76",
+        "tamanho_bytes": 25555
+      },
+      {
+        "caminho": "models/age_profiles.json",
+        "sha256": "7d5fc9b9af07",
+        "tamanho_bytes": 273520
+      },
+      {
+        "caminho": "models/age_profiles_generator.py",
+        "sha256": "f4cd59551485",
+        "tamanho_bytes": 12755
+      },
+      {
+        "caminho": "models/anatomical_definitions.py",
+        "sha256": "bf43a74881e7",
+        "tamanho_bytes": 20300
+      },
+      {
+        "caminho": "requirements.txt",
+        "sha256": "6bd694f2d043",
+        "tamanho_bytes": 1074
+      },
+      {
+        "caminho": "storage/app_settings.json",
+        "sha256": "09b9c4596db2",
+        "tamanho_bytes": 180
+      },
+      {
+        "caminho": "storage/functions_registry.json",
+        "sha256": "37517e5f3dc6",
+        "tamanho_bytes": 3
+      }
+    ]
+  }
+]

@@ -1,0 +1,22 @@
+# ==============================================================================
+# Nome do arquivo: requirements.txt
+# Caminho: /requirements.txt
+# Finalidade: Listar todas as bibliotecas Python reais necessárias para executar
+#             o aplicativo STUDIO ANDROID CPU no Android (via Buildozer/p4a)
+#             e em ambiente desktop de testes.
+# O que ele controla: Versões e receitas de dependências Python offline.
+# Quais partes utilizam: Buildozer (compilação APK), Gerenciador de Bibliotecas.
+# ==============================================================================
+
+# Framework de interface gráfica multiplataforma compatível com Android (Kivy)
+kivy==2.3.0
+
+# Manipulação de imagens, carregamento, salvamento e redimensionamento base
+pillow==10.4.0
+
+# Operações matemáticas matriciais em CPU para malhas e mapas de pixels
+numpy==1.26.4
+
+# Processamento geométrico de imagens (transformações afins, remap, suavização)
+# Observação Android: no Buildozer usa-se a receita "opencv" do python-for-android
+opencv-python-headless==4.10.0.84

@@ -1,0 +1,29 @@
+{
+  "ultima_versao_estavel_id": "bkp_20261203_113027_5b9d18",
+  "atualizado_em": "2026-12-03 11:30:27",
+  "arquivos_protegidos": [
+    "app/__init__.py",
+    "app/backup_manager.py",
+    "app/customization_center.py",
+    "app/function_creator.py",
+    "app/history_manager.py",
+    "app/joints_manager.py",
+    "app/library_manager.py",
+    "app/main.py",
+    "app/masks_manager.py",
+    "app/reports_manager.py",
+    "app/ui_principal.py",
+    "app/zip_exporter.py",
+    "buildozer.spec",
+    "engine/__init__.py",
+    "engine/age_engine.py",
+    "engine/age_model.py",
+    "models/age_profiles.json",
+    "models/age_profiles_generator.py",
+    "models/anatomical_definitions.py",
+    "requirements.txt",
+    "storage/app_settings.json",
+    "storage/functions_registry.json"
+  ],
+  "ultimo_erro_boot": null
+}

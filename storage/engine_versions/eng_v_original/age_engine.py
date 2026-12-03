@@ -1,0 +1,739 @@
+# ==============================================================================
+# Nome do arquivo: age_engine.py
+# Caminho: /engine/age_engine.py
+# Finalidade: Controlador principal do pipeline integrado em 15 etapas do
+#             STUDIO ANDROID CPU. Orquestra validação, carregamento do perfil
+#             de idade (1 a 60 anos), segmentação em CPU, proporções corporais,
+#             reconstrução de detalhes (com proteção contra invenção), tratamento
+#             da pele, rejuvenescimento facial, motor de cabelo, composição final,
+#             correção de transições, medição de memória (tracemalloc) e
+#             construção dos relatórios técnico e de erros com dados reais.
+# O que ele controla:
+#   - Interface pública única generate_age_image(photo, source_age, target_age, masks, joints, options)
+#   - Sequência completa em 15 etapas reais executadas em CPU local
+#   - Ativação modular via storage/engines_config.json ou options["engines_config"]
+#   - Registro fiel somente dos motores e operações realmente executados
+#   - Medição real de tempo (ms) e pico de memória (KB) via tracemalloc
+# Quais partes do aplicativo utilizam esse arquivo:
+#   - app/ui_principal.py, app/reports_manager.py, app/customization_center.py, tests/test_studio_cpu.py
+# Quais arquivos ele chama:
+#   - engine/age_model.py, engine/segmentation.py, engine/body_proportions.py,
+#     engine/detail_reconstruction.py, engine/skin_reconstruction.py,
+#     engine/facial_rejuvenation.py, engine/hair_engine.py, engine/local_ai_bridge.py,
+#     models/age_profiles.json
+# Bibliotecas utilizadas: json, os, sys, time, traceback, tracemalloc, typing.
+# ==============================================================================
+
+import json
+import os
+import sys
+import time
+import traceback
+import tracemalloc
+from typing import Any, Callable, Dict, List, Optional
+
+from engine.age_model import (
+    AgeModelExecutor,
+    REGRAS_MOTOR_CONFIG,
+    RESTRICOES_MOTOR,
+    TEM_NUMPY,
+    TEM_OPENCV,
+    TEM_PILLOW,
+    VERSAO_MOTOR,
+)
+from engine.body_proportions import executar_motor_proporcoes_corporais
+from engine.detail_reconstruction import executar_reconstrucao_detalhes
+from engine.facial_rejuvenation import executar_rejuvenescimento_facial
+from engine.hair_engine import executar_motor_cabelo
+from engine.local_ai_bridge import (
+    MATRIZ_ESTADO_CAPACIDADES,
+    executar_inferencia_ia_local_se_disponivel,
+)
+from engine.quality_evaluator import avaliar_qualidade_transformacao
+from engine.segmentation import (
+    construir_mapa_peso_mascaras,
+    converter_grade_float_para_saida,
+    converter_imagem_para_grade_float,
+    detectar_regioes_capilares,
+    segmentar_subregioes_faciais,
+)
+from engine.skin_reconstruction import executar_reconstrucao_pele
+from models.age_profiles_generator import calcular_perfil_padrao_idade
+
+
+def _coletar_versoes_bibliotecas() -> Dict[str, str]:
+    """
+    1. O que é essa função: Coletor das versões reais das bibliotecas de imagem no dispositivo.
+    2. Para que serve: Registrar com fidelidade no relatório técnico quais bibliotecas estão ativas.
+    3. O que ela faz na imagem: Não altera pixels; apenas consulta o ambiente Python em execução.
+    4. Quando é executada: Ao final de generate_age_image após concluir o processamento completo.
+    5. Quais dados recebe: Nenhum argumento.
+    6. Quais dados devolve: Dicionário {nome_biblioteca: versao_instalada_ou_nao_instalada}.
+    7. Quais bibliotecas utiliza: sys e opcionalmente PIL, numpy, cv2 e onnxruntime.
+    8. Quais outras funções chama: Nenhuma.
+    9. Quais parâmetros controla: Flags TEM_PILLOW, TEM_NUMPY e TEM_OPENCV de engine/age_model.py.
+    10. Quais restrições possui: Nunca simula versões nem instala pacotes durante o processamento offline.
+    11. O que pode acontecer se for modificada: Pode ocultar incompatibilidades de bibliotecas no Android.
+    """
+    versoes: Dict[str, str] = {"python": sys.version.split()[0]}
+    if TEM_PILLOW:
+        import PIL  # type: ignore
+        versoes["pillow"] = getattr(PIL, "__version__", "desconhecida")
+    else:
+        versoes["pillow"] = "nao_instalada"
+
+    if TEM_NUMPY:
+        import numpy  # type: ignore
+        versoes["numpy"] = getattr(numpy, "__version__", "desconhecida")
+    else:
+        versoes["numpy"] = "nao_instalada"
+
+    if TEM_OPENCV:
+        import cv2  # type: ignore
+        versoes["opencv"] = getattr(cv2, "__version__", "desconhecida")
+    else:
+        versoes["opencv"] = "nao_instalada"
+
+    return versoes
+
+
+def _carregar_config_motores_ativa(opcoes: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    1. O que é essa função: Leitor da configuração de ativação e parâmetros dos motores em CPU.
+    2. Para que serve: Saber exatamente quais módulos o usuário deixou ativados/desativados e seus parâmetros.
+    3. O que ela faz na imagem: Não toca nos pixels; carrega storage/engines_config.json ou opcoes["engines_config"].
+    4. Quando é executada: Na etapa 6 do pipeline de 15 passos.
+    5. Quais dados recebe: opcoes (dict) passado para generate_age_image.
+    6. Quais dados devolve: Dicionário normalizado {motor_id: {"habilitado": bool, "parametros": dict}}.
+    7. Quais bibliotecas utiliza: json, os, typing.
+    8. Quais outras funções chama: Nenhuma.
+    9. Quais parâmetros controla: Habilitação individual de cada módulo (facial, pele, cabelo, proporções, detalhes, ia_local).
+    10. Quais restrições possui: Nunca falha se storage/engines_config.json ainda não existir; usa defaults seguros.
+    11. O que pode acontecer se for modificada: Pode ignorar desativações feitas pelo usuário em Configurações.
+    """
+    padrao = {
+        "segmentacao": {"habilitado": True, "parametros": {}},
+        "rejuvenescimento_facial": {"habilitado": True, "parametros": {}},
+        "reconstrucao_pele": {"habilitado": True, "parametros": {}},
+        "cabelo": {"habilitado": True, "parametros": {}},
+        "proporcoes_corporais": {"habilitado": True, "parametros": {}},
+        "reconstrucao_detalhes": {"habilitado": True, "parametros": {}},
+        "ia_local": {"habilitado": False, "parametros": {}},
+    }
+
+    raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    caminho = os.path.join(raiz, "storage", "engines_config.json")
+    if os.path.exists(caminho):
+        try:
+            with open(caminho, "r", encoding="utf-8") as arq:
+                dados = json.load(arq)
+            for mid, mval in (dados.get("motores") or {}).items():
+                if mid in padrao and isinstance(mval, dict):
+                    padrao[mid]["habilitado"] = bool(mval.get("habilitado", padrao[mid]["habilitado"]))
+                    if isinstance(mval.get("parametros"), dict):
+                        padrao[mid]["parametros"] = dict(mval["parametros"])
+        except Exception:
+            pass
+
+    override = opcoes.get("engines_config")
+    if isinstance(override, dict):
+        for mid, mval in override.items():
+            if mid in padrao and isinstance(mval, dict):
+                if "habilitado" in mval:
+                    padrao[mid]["habilitado"] = bool(mval["habilitado"])
+                if isinstance(mval.get("parametros"), dict):
+                    p = dict(padrao[mid]["parametros"])
+                    p.update(mval["parametros"])
+                    padrao[mid]["parametros"] = p
+
+    return padrao
+
+
+def carregar_perfil_idade(target_age: int, caminho_perfis: Optional[str] = None) -> Dict[str, Any]:
+    """
+    1. O que é essa função: Carregador do perfil independente de parâmetros por idade (1 a 60 anos).
+    2. Para que serve: Buscar as proporções geométricas e parâmetros dos módulos configurados para a idade alvo.
+    3. O que ela faz na imagem: Não toca nos pixels; fornece os fatores para os motores executores.
+    4. Quando é executada: Logo após validar_entrada_processamento dentro de generate_age_image.
+    5. Quais dados recebe: target_age (int entre 1 e 60) e caminho_perfis opcional para models/age_profiles.json.
+    6. Quais dados devolve: Dicionário com o perfil completo da idade escolhida ('regioes' e 'motores').
+    7. Quais bibliotecas utiliza: json, os, typing e models.age_profiles_generator.
+    8. Quais outras funções chama: calcular_perfil_padrao_idade caso o JSON não exista ou esteja incompleto.
+    9. Quais parâmetros controla: idade_minima e idade_maxima de REGRAS_MOTOR_CONFIG e chave 'perfis'.
+    10. Quais restrições possui: Recusa idades fora da faixa configurada (padrão 1 a 60 anos).
+    11. O que pode acontecer se for modificada: Alterar o arquivo lido pode aplicar parâmetros errados de outra idade.
+    """
+    idade_min = int(REGRAS_MOTOR_CONFIG.get("idade_minima", 1))
+    idade_max = int(REGRAS_MOTOR_CONFIG.get("idade_maxima", 60))
+    if not isinstance(target_age, int) or target_age < idade_min or target_age > idade_max:
+        raise ValueError(f"A idade alvo deve estar entre {idade_min} e {idade_max} anos (recebido: {target_age}).")
+
+    if caminho_perfis is None:
+        raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        caminho_perfis = os.path.join(raiz, "models", "age_profiles.json")
+
+    padrao_calc = calcular_perfil_padrao_idade(target_age)
+    if os.path.exists(caminho_perfis):
+        with open(caminho_perfis, "r", encoding="utf-8") as arq:
+            dados = json.load(arq)
+            perfis = dados.get("perfis", {})
+            if str(target_age) in perfis:
+                perfil_lido = perfis[str(target_age)]
+                if "motores" not in perfil_lido:
+                    perfil_lido["motores"] = padrao_calc.get("motores", {})
+                return perfil_lido
+
+    return padrao_calc
+
+
+def validar_entrada_processamento(
+    photo: Any,
+    source_age: Optional[int],
+    target_age: int,
+    masks: Optional[List[Dict[str, Any]]],
+    joints: Optional[List[Dict[str, Any]]],
+) -> List[str]:
+    """
+    1. O que é essa função: Portão inicial de validação de todos os dados recebidos pelo motor.
+    2. Para que serve: Impedir que dados nulos, tipos errados ou idades inválidas cheguem aos algoritmos de pixels.
+    3. O que ela faz na imagem: Não altera pixels; interrompe com ValueError claro antes do processamento.
+    4. Quando é executada: No início de generate_age_image antes de carregar o perfil de idade.
+    5. Quais dados recebe: photo, source_age (opcional), target_age, masks e joints.
+    6. Quais dados devolve: Lista de etapas de validação realmente concluídas para o relatório técnico.
+    7. Quais bibliotecas utiliza: typing e REGRAS_MOTOR_CONFIG.
+    8. Quais outras funções chama: Nenhuma.
+    9. Quais parâmetros controla: idade_minima, idade_maxima, obrigatoriedade da foto e tipo de lista em masks/joints.
+    10. Quais restrições possui: Exige photo != None, target_age inteiro na faixa válida e masks/joints como listas.
+    11. O que pode acontecer se for modificada: Relaxar validações pode causar falhas silenciosas ou erros de tipo dentro da malha.
+    """
+    etapas_validacao: List[str] = []
+    idade_min = int(REGRAS_MOTOR_CONFIG.get("idade_minima", 1))
+    idade_max = int(REGRAS_MOTOR_CONFIG.get("idade_maxima", 60))
+
+    if photo is None:
+        raise ValueError("Nenhuma fotografia foi fornecida para o motor.")
+    etapas_validacao.append("Etapa 1/2: Carregamento e validação inicial da fotografia")
+
+    if source_age is not None:
+        if not isinstance(source_age, int) or source_age < idade_min or source_age > idade_max:
+            raise ValueError(
+                f"Idade de referência inválida ({source_age}). Use valor entre {idade_min} e {idade_max} ou None."
+            )
+
+    if not isinstance(target_age, int) or target_age < idade_min or target_age > idade_max:
+        raise ValueError(
+            f"Idade desejada inválida ({target_age}). O intervalo permitido é de {idade_min} a {idade_max} anos."
+        )
+    etapas_validacao.append(f"Validação do intervalo de idade ({idade_min} a {idade_max} anos)")
+
+    if masks is not None and not isinstance(masks, list):
+        raise ValueError("O parâmetro 'masks' deve ser uma lista de dicionários de máscara.")
+    etapas_validacao.append(f"Validação de {len(masks or [])} máscara(s) anatômica(s)")
+
+    if joints is not None and not isinstance(joints, list):
+        raise ValueError("O parâmetro 'joints' deve ser uma lista de pontos de articulação.")
+    etapas_validacao.append(f"Validação de {len(joints or [])} articulação(ões)")
+
+    return etapas_validacao
+
+
+def _mesclar_params_modulo(perfil_motores: Dict[str, Any], cfg_motores: Dict[str, Any], motor_id: str) -> Dict[str, Any]:
+    """
+    1. O que é essa função: Combinador seguro de parâmetros do perfil de idade com os ajustes do usuário em MOTORES DE TRANSFORMAÇÃO.
+    2. Para que serve: Permitir que cada idade (1..60) tenha seus próprios parâmetros e o usuário ajuste globalmente nos motores.
+    3. O que ela faz na imagem: Não toca nos pixels; mescla dicionários numéricos.
+    4. Quando é executada: Na etapa 6 antes de chamar cada módulo especializado.
+    5. Quais dados recebe: perfil_motores (da idade), cfg_motores (do usuário) e motor_id.
+    6. Quais dados devolve: Dicionário final de parâmetros do módulo.
+    7. Quais bibliotecas utiliza: typing.
+    8. Quais outras funções chama: Nenhuma.
+    9. Quais parâmetros controla: Chaves específicas de cada módulo.
+    10. Quais restrições possui: Nunca sobrescreve chaves com valores nulos.
+    11. O que pode acontecer se for modificada: Pode fazer o motor ignorar configurações da aba MOTORES DE TRANSFORMAÇÃO.
+    """
+    base = dict(perfil_motores.get(motor_id, {}))
+    cfg = cfg_motores.get(motor_id, {}).get("parametros", {})
+    for k, v in cfg.items():
+        if v is not None:
+            if k in base and isinstance(base[k], (int, float)) and isinstance(v, (int, float)):
+                # Média ponderada respeitando tanto o perfil específico da idade quanto o ajuste fino nos motores
+                base[k] = round(0.5 * float(base[k]) + 0.5 * float(v), 4)
+            else:
+                base[k] = v
+    return base
+
+
+def _calcular_perfil_relativo_idade(
+    perfil_origem: Optional[Dict[str, Any]],
+    perfil_destino: Dict[str, Any],
+) -> Dict[str, Any]:
+    """
+    1. O que é essa função: Calculador de razão proporcional relativa entre a idade de origem e a idade desejada.
+    2. Para que serve: Evitar aplicar deformação absoluta em quem já tem idade próxima da desejada e suportar crescimento ou rejuvenescimento (1 a 60 anos).
+    3. O que ela faz na imagem: Não toca nos pixels; calcula larguras e alturas relativas (destino / origem) e deltas verticais para AgeModelExecutor.
+    4. Quando é executada: Na Etapa 6 de generate_age_image quando source_age é informada e difere de target_age.
+    5. Quais dados recebe: perfil_origem (opcional) e perfil_destino carregados de age_profiles.json.
+    6. Quais dados devolve: Dicionário no mesmo formato de perfil com 'regioes' ajustadas proporcionalmente.
+    7. Quais bibliotecas utiliza: typing.
+    8. Quais outras funções chama: Nenhuma.
+    9. Quais parâmetros controla: largura, altura, deslocamento_y e escala relativa por grupo anatômico.
+    10. Quais restrições possui: Nunca divide por zero; mantém teto de segurança intacto para aplicar_restricoes_de_seguranca.
+    11. O que pode acontecer se for modificada: Sem razão relativa, transformar 46->18 ou 10->30 distorce a escala como se partisse sempre da mesma base.
+    """
+    if not perfil_origem:
+        return perfil_destino
+
+    reg_orig = perfil_origem.get("regioes", {})
+    reg_dest = perfil_destino.get("regioes", {})
+    relativas: Dict[str, Any] = {}
+    for grupo, d in reg_dest.items():
+        o = reg_orig.get(grupo, {})
+        ol = max(0.35, float(o.get("largura", 1.0)))
+        oa = max(0.35, float(o.get("altura", 1.0)))
+        oe = max(0.35, float(o.get("escala", 1.0)))
+        item = dict(d)
+        item["largura"] = round(float(d.get("largura", 1.0)) / ol, 4)
+        item["altura"] = round(float(d.get("altura", 1.0)) / oa, 4)
+        item["escala"] = round(float(d.get("escala", 1.0)) / oe, 4)
+        item["deslocamento_y"] = round(float(d.get("deslocamento_y", 0.0)) - float(o.get("deslocamento_y", 0.0)), 4)
+        item["limite_deformacao"] = max(float(d.get("limite_deformacao", 0.2)), float(o.get("limite_deformacao", 0.2)))
+        relativas[grupo] = item
+
+    combinado = dict(perfil_destino)
+    combinado["regioes"] = relativas
+    return combinado
+
+
+def generate_age_image(
+    photo: Any,
+    source_age: Optional[int],
+    target_age: int,
+    masks: Optional[List[Dict[str, Any]]],
+    joints: Optional[List[Dict[str, Any]]],
+    options: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """
+    1. O que é essa função: Orquestrador principal do pipeline integrado em 15 etapas do STUDIO ANDROID CPU.
+    2. Para que serve: Executar de forma coordenada e modular todas as transformações locais em CPU com proteção absoluta de áreas bloqueadas/não mascaradas.
+    3. O que ela faz na imagem:
+       1. Carregamento da imagem
+       2. Análise inicial e abertura de rastreamento de memória (tracemalloc)
+       3. Identificação das regiões disponíveis (segmentação facial, pele e cabelo)
+       4. Aplicação dos mapas de máscaras e proteção
+       5. Interpretação das articulações
+       6. Carregamento dos parâmetros por idade (1-60) e config dos motores
+       7. Ajustes geométricos e de malha base (age_model.py)
+       8. Reconstrução de detalhes (com checagem anti-alucinação)
+       9. Tratamento da pele (filtro bilateral + YCbCr + pequenas manchas)
+       10. Rejuvenescimento facial (separação de frequências + rugas + contorno)
+       11. Processamento capilar (volume + tonalidade + fios + contorno)
+       12. Processamento corporal expandido (body_proportions.py)
+       13. Composição final
+       14. Correção de transições e proteção estrita das regiões bloqueadas
+       15. Geração do relatório técnico completo e de erros
+    4. Quando é executada: Ao acionar 'Aplicar filtro e Gerar imagem', nos testes do Editor e na suíte unittest.
+    5. Quais dados recebe: photo (NumPy/PIL/grade RGB), source_age (opcional), target_age (1..60), masks, joints e options.
+    6. Quais dados devolve: Dicionário com 'sucesso', 'imagem', 'relatorio_tecnico' e 'relatorio_erro'.
+    7. Quais bibliotecas utiliza: json, os, sys, time, traceback, tracemalloc, typing e todos os módulos engine/*.
+    8. Quais outras funções chama: Todos os módulos especializados habilitados e AgeModelExecutor.
+    9. Quais parâmetros controla: Fluxo completo em 15 etapas, intensidade_global, postura e engines_config.
+    10. Quais restrições possui: Nunca mascara exceções; nunca simula IA; nunca edita fora de máscaras ativas ou dentro de bloqueios.
+    11. O que pode acontecer se for modificada: Alterar sua assinatura ou chaves de retorno quebra a interface principal e os testes.
+    """
+    inicio_total = time.perf_counter()
+    tracemalloc_iniciado_aqui = not tracemalloc.is_tracing()
+    if tracemalloc_iniciado_aqui:
+        tracemalloc.start()
+
+    opcoes = options or {}
+    callback_progresso: Optional[Callable[[int, str], None]] = opcoes.get("callback_progresso")
+    postura = str(opcoes.get("postura", "frente"))
+
+    etapa_atual = "1_carregamento"
+    arquivo_atual = "engine/age_engine.py"
+    funcao_atual = "generate_age_image"
+    arquivos_executados = ["engine/age_engine.py", "models/anatomical_definitions.py"]
+    funcoes_executadas = ["generate_age_image"]
+    motores_executados: List[str] = []
+    sequencia_processamento: List[str] = []
+    limitacoes_informacao: List[str] = []
+
+    try:
+        # ETAPA 1 e 2: Carregamento e Análise Inicial
+        etapa_atual = "1_2_carregamento_e_analise"
+        funcao_atual = "validar_entrada_processamento"
+        etapas_val = validar_entrada_processamento(photo, source_age, target_age, masks, joints)
+        funcoes_executadas.append("validar_entrada_processamento")
+        sequencia_processamento.extend(etapas_val)
+
+        # ETAPA 6 (antecipação segura do perfil, direção etária e config de motores)
+        etapa_atual = "6_carregamento_parametros"
+        funcao_atual = "carregar_perfil_idade"
+        perfil = carregar_perfil_idade(target_age)
+        perfil_origem = carregar_perfil_idade(source_age) if source_age is not None else None
+        perfil_execucao = (
+            _calcular_perfil_relativo_idade(perfil_origem, perfil)
+            if (perfil_origem is not None and source_age != target_age)
+            else perfil
+        )
+        if source_age is not None:
+            direcao_etaria = (
+                "rejuvenescimento"
+                if target_age < source_age
+                else "envelhecimento"
+                if target_age > source_age
+                else "neutra"
+            )
+        else:
+            direcao_etaria = "rejuvenescimento" if target_age <= 32 else "envelhecimento"
+
+        cfg_motores = _carregar_config_motores_ativa(opcoes)
+        arquivos_executados.append("models/age_profiles.json")
+        funcoes_executadas.extend(["carregar_perfil_idade", "_calcular_perfil_relativo_idade"])
+        sequencia_processamento.append(
+            f"Etapa 6: Perfil independente {target_age} ano(s) carregado (direção={direcao_etaria})"
+        )
+
+        opcoes_executor = dict(opcoes)
+        if source_age is not None and source_age == target_age and "intensidade_global" not in opcoes_executor:
+            opcoes_executor["intensidade_global"] = 0.0
+        intensidade_efetiva = float(opcoes_executor.get("intensidade_global", 1.0))
+
+        # ETAPA 7 (núcleo geométrico base): engine/age_model.py
+        etapa_atual = "7_ajustes_geometricos_base"
+        arquivo_atual = "engine/age_model.py"
+        funcao_atual = "AgeModelExecutor.executar_transformacao_geometrica"
+        arquivos_executados.append("engine/age_model.py")
+
+        executor = AgeModelExecutor()
+        resultado_execucao = executor.executar_transformacao_geometrica(
+            imagem_entrada=photo,
+            parametros_idade=perfil_execucao,
+            mascaras=masks or [],
+            articulacoes=joints or [],
+            opcoes=opcoes_executor,
+            callback_progresso=callback_progresso,
+        )
+        funcoes_executadas.append("AgeModelExecutor.executar_transformacao_geometrica")
+        sequencia_processamento.extend(resultado_execucao["operacoes_executadas"])
+        motores_executados.append("age_model_geometrico")
+
+        imagem_trabalho = resultado_execucao["imagem_saida"]
+        operacoes_avancadas: List[str] = list(resultado_execucao["operacoes_executadas"])
+        avisos_gerais: List[str] = list(resultado_execucao["avisos_restricoes"])
+        redimensionamentos = list(resultado_execucao["redimensionamentos"])
+
+        # Executar camadas avançadas em CPU quando há máscaras ativas e intensidade > 0
+        mascaras_lista = [m for m in (masks or []) if isinstance(m, dict)]
+        tem_mascara_editavel = any(m.get("ativa", False) and not m.get("bloqueada", False) for m in mascaras_lista)
+        avaliacao_qualidade: Optional[Dict[str, Any]] = None
+
+        if tem_mascara_editavel and intensidade_efetiva > 0.0:
+            etapa_atual = "3_4_5_segmentacao_e_mapas"
+            arquivo_atual = "engine/segmentation.py"
+            grade_float, largura, altura = converter_imagem_para_grade_float(imagem_trabalho)
+            grade_original_ref, _, _ = converter_imagem_para_grade_float(photo)
+            mapa_editavel_geral, mapa_protecao = construir_mapa_peso_mascaras(mascaras_lista, largura, altura)
+            arquivos_executados.append("engine/segmentation.py")
+
+            seg_facial: Dict[str, Any] = {"tem_regiao_facial": False}
+            seg_cabelo: Dict[str, Any] = {"tem_cabelo": False}
+            if cfg_motores["segmentacao"]["habilitado"]:
+                funcao_atual = "segmentar_subregioes_faciais"
+                seg_facial = segmentar_subregioes_faciais(mascaras_lista, joints or [], largura, altura)
+                seg_cabelo = detectar_regioes_capilares(grade_float, largura, altura, mascaras_lista)
+                funcoes_executadas.extend(["segmentar_subregioes_faciais", "detectar_regioes_capilares"])
+                motores_executados.append("segmentacao")
+                sequencia_processamento.append(
+                    f"Etapas 3-5: Segmentação concluída (facial={seg_facial['tem_regiao_facial']}, cabelo={seg_cabelo['tem_cabelo']})"
+                )
+
+            perfil_motores = perfil.get("motores", {})
+
+            # ETAPA 8: Reconstrução de detalhes (verificando suficiência de informação)
+            if cfg_motores["reconstrucao_detalhes"]["habilitado"]:
+                etapa_atual = "8_reconstrucao_detalhes"
+                arquivo_atual = "engine/detail_reconstruction.py"
+                funcao_atual = "executar_reconstrucao_detalhes"
+                params_det = _mesclar_params_modulo(perfil_motores, cfg_motores, "reconstrucao_detalhes")
+                res_det = executar_reconstrucao_detalhes(
+                    grade_float, largura, altura, mascaras_lista, mapa_protecao, params_det, intensidade_efetiva
+                )
+                grade_float = res_det["grade_saida"]
+                limitacoes_informacao.extend(res_det.get("limitacoes_registradas", []))
+                operacoes_avancadas.extend(res_det.get("operacoes", []))
+                if "engine/detail_reconstruction.py" not in arquivos_executados:
+                    arquivos_executados.append("engine/detail_reconstruction.py")
+                funcoes_executadas.append("executar_reconstrucao_detalhes")
+                if res_det.get("executado"):
+                    motores_executados.append("reconstrucao_detalhes")
+                sequencia_processamento.append("Etapa 8: Auditoria e reconstrução conservadora de detalhes")
+
+            # ETAPA 9: Tratamento de pele (cobrindo rosto, pescoço e áreas corporais mascaradas com filtro YCbCr)
+            if cfg_motores["reconstrucao_pele"]["habilitado"]:
+                etapa_atual = "9_tratamento_pele"
+                arquivo_atual = "engine/skin_reconstruction.py"
+                funcao_atual = "executar_reconstrucao_pele"
+                params_pele = _mesclar_params_modulo(perfil_motores, cfg_motores, "reconstrucao_pele")
+                pele_tex_perfil = perfil_motores.get("pele_textura", {})
+                if isinstance(pele_tex_perfil, dict):
+                    params_pele.setdefault("equalizacao_iluminacao", pele_tex_perfil.get("uniformidade_corpo_rosto", 0.38))
+                    if "elasticidade_cutanea" in pele_tex_perfil and "suavizacao_bilateral" in params_pele:
+                        params_pele["suavizacao_bilateral"] = round(
+                            0.7 * float(params_pele["suavizacao_bilateral"])
+                            + 0.3 * float(pele_tex_perfil["elasticidade_cutanea"]),
+                            4,
+                        )
+                params_pele["direcao_etaria"] = direcao_etaria
+
+                if seg_facial.get("tem_regiao_facial"):
+                    mapa_f = seg_facial["mapa_facial"]
+                    mapa_cab_bloq = seg_cabelo.get("mapa_cabelo") if seg_cabelo.get("tem_cabelo") else None
+                    mapa_pele_alvo = [
+                        [
+                            max(mapa_f[yy][xx], mapa_editavel_geral[yy][xx] * 0.88)
+                            * (1.0 - (mapa_cab_bloq[yy][xx] if mapa_cab_bloq else 0.0))
+                            for xx in range(largura)
+                        ]
+                        for yy in range(altura)
+                    ]
+                else:
+                    mapa_pele_alvo = mapa_editavel_geral
+
+                res_pele = executar_reconstrucao_pele(
+                    grade_float, largura, altura, mapa_pele_alvo, mapa_protecao, params_pele, intensidade_efetiva
+                )
+                grade_float = res_pele["grade_saida"]
+                operacoes_avancadas.extend(res_pele.get("operacoes", []))
+                arquivos_executados.append("engine/skin_reconstruction.py")
+                funcoes_executadas.append("executar_reconstrucao_pele")
+                if res_pele.get("executado"):
+                    motores_executados.append("reconstrucao_pele")
+                sequencia_processamento.append("Etapa 9: Tratamento de pele facial/corporal preservando poros")
+
+            # ETAPA 10: Processamento facial bidirecional (Rejuvenescimento ou Envelhecimento)
+            if cfg_motores["rejuvenescimento_facial"]["habilitado"] and seg_facial.get("tem_regiao_facial"):
+                etapa_atual = "10_rejuvenescimento_facial"
+                arquivo_atual = "engine/facial_rejuvenation.py"
+                funcao_atual = "executar_rejuvenescimento_facial"
+                params_rejuv = _mesclar_params_modulo(perfil_motores, cfg_motores, "rejuvenescimento_facial")
+                rugas_perfil = perfil_motores.get("rugas_expressao", {})
+                if isinstance(rugas_perfil, dict):
+                    params_rejuv.setdefault("suavizacao_testa_olhos", rugas_perfil.get("suavizacao_testa_olhos", 0.5))
+                    params_rejuv.setdefault("atenuacao_sulco_nasolabial", rugas_perfil.get("atenuacao_sulco_nasolabial", 0.5))
+                params_rejuv["direcao_etaria"] = direcao_etaria
+
+                res_rejuv = executar_rejuvenescimento_facial(
+                    grade_float, largura, altura, seg_facial, mapa_protecao, params_rejuv, intensidade_efetiva
+                )
+                grade_float = res_rejuv["grade_saida"]
+                operacoes_avancadas.extend(res_rejuv.get("operacoes", []))
+                arquivos_executados.append("engine/facial_rejuvenation.py")
+                funcoes_executadas.append("executar_rejuvenescimento_facial")
+                if res_rejuv.get("executado"):
+                    motores_executados.append("rejuvenescimento_facial")
+                sequencia_processamento.append(
+                    f"Etapa 10: Processamento facial em duas escalas ({direcao_etaria})"
+                )
+
+            # ETAPA 11: Processamento capilar
+            if cfg_motores["cabelo"]["habilitado"] and seg_cabelo.get("tem_cabelo"):
+                etapa_atual = "11_processamento_capilar"
+                arquivo_atual = "engine/hair_engine.py"
+                funcao_atual = "executar_motor_cabelo"
+                params_cab = _mesclar_params_modulo(perfil_motores, cfg_motores, "cabelo")
+                params_cab["direcao_etaria"] = direcao_etaria
+                res_cab = executar_motor_cabelo(
+                    grade_float, largura, altura, seg_cabelo, mapa_protecao, params_cab, intensidade_efetiva
+                )
+                grade_float = res_cab["grade_saida"]
+                operacoes_avancadas.extend(res_cab.get("operacoes", []))
+                arquivos_executados.append("engine/hair_engine.py")
+                funcoes_executadas.append("executar_motor_cabelo")
+                if res_cab.get("executado"):
+                    motores_executados.append("cabelo")
+                sequencia_processamento.append(f"Etapa 11: Processamento capilar ({direcao_etaria}) preservando brilho natural")
+
+            # ETAPA 12: Motor expandido de proporções corporais
+            if cfg_motores["proporcoes_corporais"]["habilitado"] and not opcoes.get("pular_proporcoes_extra"):
+                etapa_atual = "12_proporcoes_corporais"
+                arquivo_atual = "engine/body_proportions.py"
+                funcao_atual = "executar_motor_proporcoes_corporais"
+                params_prop = cfg_motores["proporcoes_corporais"].get("parametros", {})
+                # Só aplica delta extra se usuário configurou fator diferente de 1.0 (evita deformar 2 vezes)
+                tem_ajuste_extra = any(abs(float(params_prop.get(k, 1.0)) - 1.0) > 0.005 for k in params_prop)
+                if tem_ajuste_extra:
+                    res_prop = executar_motor_proporcoes_corporais(
+                        grade_float,
+                        largura,
+                        altura,
+                        mascaras_lista,
+                        joints or [],
+                        perfil_execucao,
+                        mapa_protecao,
+                        params_prop,
+                        intensidade_efetiva,
+                        postura,
+                    )
+                    grade_float = res_prop["grade_saida"]
+                    operacoes_avancadas.extend(res_prop.get("operacoes", []))
+                    avisos_gerais.extend(res_prop.get("avisos_postura", []))
+                    arquivos_executados.append("engine/body_proportions.py")
+                    funcoes_executadas.append("executar_motor_proporcoes_corporais")
+                    if res_prop.get("executado"):
+                        motores_executados.append("proporcoes_corporais")
+                    sequencia_processamento.append("Etapa 12: Ajustes finos de proporções corporais")
+
+            # Opcional honesto: ponte de IA local (só roda se usuário ativou E existir runtime + pesos reais)
+            if cfg_motores["ia_local"]["habilitado"]:
+                res_ia = executar_inferencia_ia_local_se_disponivel(imagem_trabalho)
+                arquivos_executados.append("engine/local_ai_bridge.py")
+                funcoes_executadas.append("executar_inferencia_ia_local_se_disponivel")
+                if res_ia.get("executou"):
+                    imagem_trabalho = res_ia["imagem_saida"]
+                    grade_float, _, _ = converter_imagem_para_grade_float(imagem_trabalho)
+                    motores_executados.append("ia_local")
+                    operacoes_avancadas.append(res_ia["motivo"])
+                else:
+                    avisos_gerais.append(f"IA Local: {res_ia['motivo']}")
+
+            # ETAPA 13 e 14: Composição final, correção de transições, proteção estrita e auditoria de qualidade
+            etapa_atual = "13_14_composicao_e_protecao"
+            for y in range(altura):
+                for x in range(largura):
+                    if mapa_protecao[y][x] >= 0.99 or mapa_editavel_geral[y][x] <= 0.001:
+                        grade_float[y][x] = [
+                            grade_original_ref[y][x][0],
+                            grade_original_ref[y][x][1],
+                            grade_original_ref[y][x][2],
+                        ]
+
+            arquivo_atual = "engine/quality_evaluator.py"
+            funcao_atual = "avaliar_qualidade_transformacao"
+            _, pico_bytes_parcial = tracemalloc.get_traced_memory()
+            avaliacao_qualidade = avaliar_qualidade_transformacao(
+                grade_original=grade_original_ref,
+                grade_final=grade_float,
+                largura=largura,
+                altura=altura,
+                mapa_editavel=mapa_editavel_geral,
+                mapa_protecao=mapa_protecao,
+                mapa_facial=seg_facial.get("mapa_facial") if seg_facial.get("tem_regiao_facial") else None,
+                mapa_expressao=seg_facial.get("mapa_protecao_expressao") if seg_facial.get("tem_regiao_facial") else None,
+                regioes_ajustadas=[r.get("regiao", "") for r in redimensionamentos],
+                tempo_ms=(time.perf_counter() - inicio_total) * 1000.0,
+                pico_memoria_kb=pico_bytes_parcial / 1024.0,
+            )
+            arquivos_executados.append("engine/quality_evaluator.py")
+            funcoes_executadas.append("avaliar_qualidade_transformacao")
+
+            imagem_trabalho = converter_grade_float_para_saida(grade_float, photo)
+            sequencia_processamento.append("Etapas 13-14: Composição final, proteção estrita e avaliação automática de qualidade")
+
+        if avaliacao_qualidade is None:
+            grade_orig_fb, largura_fb, altura_fb = converter_imagem_para_grade_float(photo)
+            grade_fin_fb, _, _ = converter_imagem_para_grade_float(imagem_trabalho)
+            mapa_ed_fb, mapa_pr_fb = construir_mapa_peso_mascaras(mascaras_lista, largura_fb, altura_fb)
+            _, pico_bytes_fb = tracemalloc.get_traced_memory()
+            avaliacao_qualidade = avaliar_qualidade_transformacao(
+                grade_original=grade_orig_fb,
+                grade_final=grade_fin_fb,
+                largura=largura_fb,
+                altura=altura_fb,
+                mapa_editavel=mapa_ed_fb,
+                mapa_protecao=mapa_pr_fb,
+                regioes_ajustadas=[r.get("regiao", "") for r in redimensionamentos],
+                tempo_ms=(time.perf_counter() - inicio_total) * 1000.0,
+                pico_memoria_kb=pico_bytes_fb / 1024.0,
+            )
+            arquivos_executados.append("engine/quality_evaluator.py")
+            funcoes_executadas.append("avaliar_qualidade_transformacao")
+
+        # ETAPA 15: Relatório técnico final com memória real medida
+        etapa_atual = "15_relatorio_final"
+        _, pico_bytes = tracemalloc.get_traced_memory()
+        if tracemalloc_iniciado_aqui:
+            tracemalloc.stop()
+
+        tempo_total_ms = round((time.perf_counter() - inicio_total) * 1000.0, 2)
+        if avaliacao_qualidade is not None:
+            avaliacao_qualidade["tempo_ms"] = tempo_total_ms
+            avaliacao_qualidade["pico_memoria_kb"] = round(pico_bytes / 1024.0, 2)
+
+        versoes = _coletar_versoes_bibliotecas()
+        sequencia_processamento.append("Etapa 15: Consolidação do relatório técnico completo")
+
+        relatorio_tecnico = {
+            "versao_motor": VERSAO_MOTOR,
+            "bibliotecas_utilizadas": [nome for nome, ver in versoes.items() if ver != "nao_instalada"],
+            "versoes_efetivas": versoes,
+            "arquivos_executados": arquivos_executados,
+            "funcoes_executadas": funcoes_executadas,
+            "motores_executados": motores_executados,
+            "mascaras_utilizadas": [m.get("id_regiao") for m in mascaras_lista if m.get("ativa", True)],
+            "articulacoes_utilizadas": [j.get("id_ponto") for j in (joints or []) if not j.get("excluido", False)],
+            "idade_referencia": source_age,
+            "idade_selecionada": target_age,
+            "direcao_etaria": direcao_etaria,
+            "parametros_aplicados": perfil.get("regioes", {}),
+            "parametros_relativos_calculados": perfil_execucao.get("regioes", {}),
+            "parametros_motores_aplicados": perfil.get("motores", {}),
+            "operacoes_geometricas_realizadas": operacoes_avancadas,
+            "redimensionamentos_realizados": redimensionamentos,
+            "interpolacoes_realizadas": resultado_execucao["interpolacoes"],
+            "avisos_restricoes": avisos_gerais,
+            "limitacoes_informacao": limitacoes_informacao,
+            "sequencia_processamento": sequencia_processamento,
+            "resolucao_original": resultado_execucao["resolucao_original"],
+            "resolucao_final": resultado_execucao["resolucao_final"],
+            "tempo_processamento_ms": tempo_total_ms,
+            "pico_memoria_kb": round(pico_bytes / 1024.0, 2),
+            "restricoes_ativas": [r["id"] for r in RESTRICOES_MOTOR],
+            "avaliacao_qualidade": avaliacao_qualidade,
+            "matriz_capacidades": MATRIZ_ESTADO_CAPACIDADES,
+        }
+
+        relatorio_erro = {
+            "ocorreu_erro": False,
+            "mensagem": "Processamento concluído sem erros detectados.",
+        }
+
+        return {
+            "sucesso": True,
+            "imagem": imagem_trabalho,
+            "relatorio_tecnico": relatorio_tecnico,
+            "relatorio_erro": relatorio_erro,
+        }
+
+    except Exception as erro:
+        if tracemalloc_iniciado_aqui and tracemalloc.is_tracing():
+            tracemalloc.stop()
+        relatorio_erro = {
+            "ocorreu_erro": True,
+            "nome_erro": type(erro).__name__,
+            "tipo_erro": type(erro).__qualname__,
+            "arquivo_envolvido": arquivo_atual,
+            "funcao_envolvida": funcao_atual,
+            "etapa_processamento": etapa_atual,
+            "momento_ocorrencia": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "causa_identificada": str(erro),
+            "detalhes_tecnicos": traceback.format_exc(),
+            "possivel_solucao": (
+                "Verifique se a fotografia está carregada corretamente, se a idade "
+                "está entre 1 e 60 anos e se as máscaras possuem coordenadas válidas."
+            ),
+        }
+
+        return {
+            "sucesso": False,
+            "imagem": None,
+            "relatorio_tecnico": {
+                "versao_motor": VERSAO_MOTOR,
+                "arquivos_executados": arquivos_executados,
+                "funcoes_executadas": funcoes_executadas,
+                "motores_executados": motores_executados,
+                "sequencia_processamento": sequencia_processamento,
+                "tempo_processamento_ms": round((time.perf_counter() - inicio_total) * 1000.0, 2),
+            },
+            "relatorio_erro": relatorio_erro,
+        }

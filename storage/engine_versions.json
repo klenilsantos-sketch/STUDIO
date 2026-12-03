@@ -1,0 +1,19 @@
+[
+  {
+    "id": "eng_v_original",
+    "versao_motor": "2.0.0",
+    "titulo": "Versão original documentada (2.0.0)",
+    "motivo": "Base inicial completa com as 16 restrições centralizadas e docstrings em 11 pontos",
+    "criado_em": "2026-12-03 13:15:50",
+    "backup_id": null,
+    "arquivos_alterados": [
+      "engine/age_model.py",
+      "engine/age_engine.py"
+    ],
+    "hashes": {
+      "engine/age_model.py": "8e57dbfbe827",
+      "engine/age_engine.py": "ab213eb8d2be"
+    },
+    "diferenca_resumo": "Versão inicial preservada."
+  }
+]
