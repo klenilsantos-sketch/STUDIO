@@ -31,12 +31,14 @@ import uuid
 from typing import Any, Dict, List, Optional
 
 from app.backup_manager import GerenciadorBackups
+from app.function_catalog import CatalogoFuncionalCompleto
 
 
 COMPONENTES_AFETADOS_MOTOR: List[Dict[str, str]] = [
     {"caminho": "engine/age_engine.py", "papel": "Controlador principal do pipeline em 15 etapas (generate_age_image)"},
     {"caminho": "engine/age_model.py", "papel": "Executor matemático/geométrico pixel a pixel em CPU"},
     {"caminho": "engine/segmentation.py", "papel": "Segmentação YCbCr de pele, rugas, cabelo e verificação anti-alucinação"},
+    {"caminho": "engine/vision_mediapipe.py", "papel": "Detecção offline de rosto (478 pts), postura (19 articulações), mãos e segmentação via MediaPipe"},
     {"caminho": "engine/facial_rejuvenation.py", "papel": "Rejuvenescimento facial (separação de frequências, rugas e contorno)"},
     {"caminho": "engine/skin_reconstruction.py", "papel": "Reconstrução da pele (filtro bilateral, YCbCr e pequenas manchas)"},
     {"caminho": "engine/hair_engine.py", "papel": "Motor capilar (volume, contorno, fios brancos e definição preservando brilho)"},
@@ -76,7 +78,15 @@ CATALOGO_ARQUIVOS_PROJETO: List[Dict[str, Any]] = [
         "caminho": "engine/segmentation.py",
         "categoria": "motor",
         "finalidade": "Detector YCbCr de pele, mapa direcional de rugas, sub-regiões faciais, cabelo e checagem anti-alucinação.",
-        "relacionados": ["engine/age_engine.py", "engine/facial_rejuvenation.py", "engine/skin_reconstruction.py"],
+        "relacionados": ["engine/age_engine.py", "engine/vision_mediapipe.py", "engine/facial_rejuvenation.py", "engine/skin_reconstruction.py"],
+        "tipo_recarga": "recarregavel_python",
+        "par_interface": None,
+    },
+    {
+        "caminho": "engine/vision_mediapipe.py",
+        "categoria": "motor",
+        "finalidade": "Visão computacional offline via MediaPipe (Pose 33 marcos -> 19 articulações, FaceMesh 478 pontos, Mãos e SelfieSegmentation).",
+        "relacionados": ["engine/age_engine.py", "engine/segmentation.py", "app/joints_manager.py"],
         "tipo_recarga": "recarregavel_python",
         "par_interface": None,
     },
@@ -212,8 +222,16 @@ CATALOGO_ARQUIVOS_PROJETO: List[Dict[str, Any]] = [
         "caminho": "app/customization_center.py",
         "categoria": "funcoes",
         "finalidade": "Central de inspeção, Editor do Motor, testes reais, diff e aplicação com backup.",
-        "relacionados": ["app/backup_manager.py"],
+        "relacionados": ["app/backup_manager.py", "app/function_catalog.py"],
         "tipo_recarga": "reinicializacao_app",
+        "par_interface": None,
+    },
+    {
+        "caminho": "app/function_catalog.py",
+        "categoria": "funcoes",
+        "finalidade": "Catálogo completo organizado por categorias (A..K) e funções reais auditadas via AST/TS.",
+        "relacionados": ["app/customization_center.py", "app/backup_manager.py"],
+        "tipo_recarga": "recarregavel_python",
         "par_interface": None,
     },
     {
@@ -1314,7 +1332,7 @@ class CentralPersonalizacao:
             cwd=self.raiz,
             capture_output=True,
             text=True,
-            timeout=30,
+            timeout=120,
         )
         return {
             "aprovado": proc.returncode == 0,
@@ -1322,3 +1340,43 @@ class CentralPersonalizacao:
             "saida": proc.stdout,
             "erros": proc.stderr,
         }
+
+    def listar_catalogo_funcional(self) -> Dict[str, Any]:
+        """
+        Retorna todas as categorias (A..K) e funções reais do aplicativo para a
+        Central de Personalização orientada por finalidade e nome.
+        """
+        return CatalogoFuncionalCompleto(self.raiz).listar_catalogo_completo()
+
+    def obter_detalhe_funcao_catalogo(self, item_id: str) -> Dict[str, Any]:
+        """
+        Obtém o arquivo verdadeiro, caminho completo, código real da função,
+        código completo do módulo e dependências verificadas no disco.
+        """
+        return CatalogoFuncionalCompleto(self.raiz).obter_detalhe_funcao(item_id)
+
+    def salvar_funcao_catalogo(
+        self,
+        item_id: str,
+        novo_codigo: str,
+        modo: str = "funcao",
+        motivo: str = "Edição via Central de Personalização",
+    ) -> Dict[str, Any]:
+        """
+        Valida sintaxe e dependências, cria backup automático e grava o código
+        editado/colado diretamente no arquivo real correspondente.
+        """
+        return CatalogoFuncionalCompleto(self.raiz).salvar_codigo_funcao(
+            item_id=item_id,
+            novo_codigo=novo_codigo,
+            modo=modo,
+            motivo=motivo,
+        )
+
+    def reiniciar_aplicativo_completo(self) -> Dict[str, Any]:
+        """
+        Reinicia o carregamento dos módulos Python personalizados em processo
+        limpo, confirma dependências e atualiza o manifesto de reinicialização.
+        """
+        return CatalogoFuncionalCompleto(self.raiz).reiniciar_e_confirmar_aplicativo()
+

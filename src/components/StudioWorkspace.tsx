@@ -18,6 +18,7 @@ import {
   Redo2,
   RotateCcw,
   Save,
+  ScanFace,
   SlidersHorizontal,
   Trash2,
   Undo2,
@@ -46,6 +47,8 @@ import type {
   MaskViewMode,
   OrientationMode,
   StudioMode,
+  VisionDetectResponse,
+  VisionOverlaySettings,
 } from '../types/studio';
 
 interface StudioWorkspaceProps {
@@ -63,6 +66,9 @@ interface StudioWorkspaceProps {
   intensidadeGlobal: number;
   interpolacaoModo: string;
   isProcessing: boolean;
+  isDetectingVision: boolean;
+  visionAnalysis: VisionDetectResponse | null;
+  overlayOptions: VisionOverlaySettings;
   progressPct: number;
   progressText: string;
   canSaveHistory: boolean;
@@ -71,6 +77,8 @@ interface StudioWorkspaceProps {
   statusMessage: string | null;
   onSelectPhotoFile: (file: File) => void;
   onSelectSamplePhoto: (url: string, nome: string, posturaSugerida: string) => void;
+  onDetectMediaPipe: () => void;
+  onChangeOverlayOptions: (next: VisionOverlaySettings) => void;
   onChangePosture: (postura: string) => void;
   onChangeOrientationPreview: (o: OrientationMode) => void;
   onPaintMask: (regionId: string, xNorm: number, yNorm: number, isStart: boolean, tool: MaskToolType, brushSize: number) => void;
@@ -112,6 +120,9 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   intensidadeGlobal,
   interpolacaoModo,
   isProcessing,
+  isDetectingVision,
+  visionAnalysis,
+  overlayOptions,
   progressPct,
   progressText,
   canSaveHistory,
@@ -119,6 +130,8 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   statusMessage,
   onSelectPhotoFile,
   onSelectSamplePhoto,
+  onDetectMediaPipe,
+  onChangeOverlayOptions,
   onChangePosture,
   onPaintMask,
   onRepositionMask,
@@ -238,17 +251,18 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     }
   };
 
-  // Assim que a imagem é importada, inicia automaticamente a sequência pela Máscara 1 (Corpo inteiro)
+  // Ao selecionar fotografia, aguarda detecção automática via MediaPipe Holistic (sem obrigar desenho manual)
   useEffect(() => {
-    if (photoImported) {
-      activateStage(0);
-    } else {
-      setWizardActive(false);
-      setMasksFinalized(false);
-      setWizardStageIndex(0);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    setWizardActive(false);
+    setMasksFinalized(false);
+    setWizardStageIndex(0);
   }, [photoImported, photoUrl]);
+
+  useEffect(() => {
+    if (visionAnalysis?.detectado && !wizardActive) {
+      setMasksFinalized(true);
+    }
+  }, [visionAnalysis, wizardActive]);
 
   // Quando a imagem final é gerada, rola suavemente para a área inferior da Home
   useEffect(() => {
@@ -372,14 +386,27 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             </button>
 
             {photoImported && (
-              <button
-                type="button"
-                onClick={startGuidedMasks}
-                className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-lg bg-neutral-900 dark:bg-slate-100 text-white dark:text-slate-900 hover:opacity-90 whitespace-nowrap"
-              >
-                <Layers className="w-4 h-4" />
-                {masksFinalized ? 'Revisar sequência de máscaras' : 'Reiniciar do início (Corpo inteiro)'}
-              </button>
+              <>
+                <button
+                  type="button"
+                  disabled={isDetectingVision || isProcessing || !imageElement}
+                  onClick={onDetectMediaPipe}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white whitespace-nowrap"
+                >
+                  <ScanFace className="w-4 h-4" />
+                  {isDetectingVision
+                    ? 'Identificando corpo e rosto...'
+                    : 'Reanalisar automaticamente (MediaPipe Holistic)'}
+                </button>
+                <button
+                  type="button"
+                  onClick={startGuidedMasks}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-lg bg-neutral-900 dark:bg-slate-100 text-white dark:text-slate-900 hover:opacity-90 whitespace-nowrap"
+                >
+                  <Layers className="w-4 h-4" />
+                  {wizardActive ? 'Reiniciar correção manual' : 'Corrigir máscaras manualmente (opcional)'}
+                </button>
+              </>
             )}
           </div>
 
@@ -516,10 +543,41 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         )}
 
         {photoImported && masksFinalized && (
-          <div className="rounded-lg border border-emerald-200 dark:border-emerald-900 bg-emerald-50/70 dark:bg-emerald-950/30 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-900 dark:text-emerald-200">
-            <span>
-              Todas as 5 etapas de máscaras foram concluídas ({activeMaskCount} região(ões) pintada(s)). Agora escolha as <strong>opções da idade</strong> e clique em <strong>Aplicar filtro / Gerar imagem</strong> ao lado.
-            </span>
+          <div className="rounded-lg border border-emerald-200 dark:border-emerald-900 bg-emerald-50/70 dark:bg-emerald-950/30 px-3.5 py-2.5 space-y-2 text-xs text-emerald-900 dark:text-emerald-200">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>
+                IA local pronta: <strong>{visionAnalysis?.pessoas_detectadas_count ?? 1} pessoa(s)</strong> ·{' '}
+                <strong>{activeMaskCount}</strong> máscara(s) ativa(s) ·{' '}
+                <strong>{joints.filter((j) => !j.excluido).length}/19</strong> articulações ·{' '}
+                <strong>{Object.values(masks).filter((m) => m.status_identificacao === 'identificada').length}</strong> identificada(s),{' '}
+                <strong>{Object.values(masks).filter((m) => m.status_identificacao === 'estimada' || m.status_identificacao === 'parcialmente_visivel').length}</strong> estimada(s)/parciais,{' '}
+                <strong>{visionAnalysis?.regioes_nao_identificadas?.length ?? 0}</strong> indisponível(is).
+              </span>
+              {visionAnalysis?.detectado && (
+                <span className="font-mono font-semibold text-emerald-800 dark:text-emerald-300">
+                  Confiança: {Math.round((visionAnalysis.confianca_media ?? 0) * 100)}% ·{' '}
+                  {visionAnalysis.subpostura_detalhada || visionAnalysis.postura_sugerida || posture} ·{' '}
+                  {visionAnalysis.enquadramento === 'corpo_inteiro' ? 'Corpo inteiro' : 'Parcial'} ·{' '}
+                  {visionAnalysis.face_landmarks_count} marcos faciais · {visionAnalysis.maos_detectadas} mão(s)
+                </span>
+              )}
+            </div>
+            {visionAnalysis &&
+              ((visionAnalysis.regioes_nao_identificadas?.length ?? 0) > 0 ||
+                (visionAnalysis.articulacoes_nao_identificadas?.length ?? 0) > 0) && (
+                <div className="rounded-md bg-amber-50/90 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 px-2.5 py-1.5 text-[11px] text-amber-900 dark:text-amber-200">
+                  <strong>Regiões indisponíveis na fotografia (não inventadas):</strong>{' '}
+                  {[
+                    ...(visionAnalysis.regioes_nao_identificadas || []).map((r) => `${r.nome}`),
+                  ]
+                    .slice(0, 6)
+                    .join(', ') ||
+                    `${visionAnalysis.articulacoes_nao_identificadas?.length || 0} articulação(ões) fora do quadro ou ocultas`}
+                  {(visionAnalysis.regioes_nao_identificadas?.length ?? 0) > 6
+                    ? ` e mais ${(visionAnalysis.regioes_nao_identificadas?.length ?? 0) - 6}`
+                    : ''}
+                </div>
+              )}
           </div>
         )}
       </section>
@@ -817,17 +875,34 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                         }`}
                         onClick={() => setSelectedRegionId(reg.id_regiao)}
                       >
-                        <div className="flex items-center gap-2 min-w-0">
+                        <div className="flex items-center gap-1.5 min-w-0">
                           <span
                             className="w-3 h-3 rounded-sm shrink-0 border border-black/10"
                             style={{ backgroundColor: `rgb(${reg.cor_rgb.join(',')})` }}
                           />
-                          <span className="truncate text-neutral-800 dark:text-slate-200">
+                          <span className="truncate text-neutral-800 dark:text-slate-200" title={st?.motivo_status}>
                             {reg.nome_exibicao}
                           </span>
-                          {st?.tracos.length > 0 && (
-                            <span className="text-[10px] font-mono text-blue-600 dark:text-blue-400">
-                              ({st.tracos.length}){st.concluida ? ' · leve' : ''}
+                          {st?.status_identificacao && (
+                            <span
+                              title={st.motivo_status}
+                              className={`text-[10px] px-1 py-0.5 rounded shrink-0 ${
+                                st.status_identificacao === 'identificada'
+                                  ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300'
+                                  : st.status_identificacao === 'indisponivel'
+                                    ? 'bg-neutral-200 dark:bg-slate-800 text-neutral-600 dark:text-slate-400'
+                                    : 'bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300'
+                              }`}
+                            >
+                              {st.status_identificacao === 'identificada'
+                                ? st.confianca != null
+                                  ? `${Math.round(st.confianca * 100)}%`
+                                  : 'Identificada'
+                                : st.status_identificacao === 'estimada'
+                                  ? 'Estimada'
+                                  : st.status_identificacao === 'parcialmente_visivel'
+                                    ? 'Parcial'
+                                    : 'Indisponível'}
                             </span>
                           )}
                         </div>
@@ -1050,9 +1125,26 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                       selectedJointId === j.id_ponto
                         ? 'bg-blue-50 dark:bg-blue-950/30 font-medium'
                         : 'hover:bg-neutral-50 dark:hover:bg-slate-800/60'
-                    } ${j.excluido ? 'opacity-45 line-through' : ''}`}
+                    } ${j.excluido ? 'opacity-50' : ''}`}
+                    title={j.motivo_ausencia || undefined}
                   >
-                    <span className="truncate">{j.nome_exibicao}</span>
+                    <div className="min-w-0 flex items-center gap-1.5">
+                      <span className={`truncate ${j.excluido ? 'line-through' : ''}`}>{j.nome_exibicao}</span>
+                      {j.confianca != null && !j.excluido && (
+                        <span
+                          className={`font-mono text-[10px] px-1 py-0.5 rounded ${
+                            j.confianca >= 0.7
+                              ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300'
+                              : 'bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300'
+                          }`}
+                        >
+                          {Math.round(j.confianca * 100)}%
+                        </span>
+                      )}
+                      {j.excluido && j.motivo_ausencia && (
+                        <span className="text-[10px] text-amber-700 dark:text-amber-300 shrink-0">Ausente</span>
+                      )}
+                    </div>
                     <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
                       <span className="font-mono text-[10px] text-neutral-500 dark:text-slate-400">
                         {Math.round(j.x * 100)},{Math.round(j.y * 100)}
@@ -1069,9 +1161,9 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                         type="button"
                         onClick={() => onUpdateJoint(j.id_ponto, { excluido: !j.excluido })}
                         className="p-1 text-neutral-500 hover:text-red-600"
-                        title={j.excluido ? 'Restaurar ponto' : 'Excluir ponto'}
+                        title={j.excluido ? 'Restaurar ponto' : 'Excluir temporariamente'}
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        {j.excluido ? <RotateCcw className="w-3.5 h-3.5 text-blue-600" /> : <Trash2 className="w-3.5 h-3.5" />}
                       </button>
                     </div>
                   </div>
@@ -1314,6 +1406,38 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             </div>
           )}
 
+          {photoImported && (
+            <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-neutral-200 dark:border-slate-800 bg-neutral-50 dark:bg-slate-800/40 px-2.5 py-2 text-[11px]">
+              <span className="font-medium text-neutral-600 dark:text-slate-300">Camadas visuais:</span>
+              {(
+                [
+                  ['mostrarContorno', 'Contorno'],
+                  ['mostrarSilhueta', 'Silhueta'],
+                  ['mostrarEsqueleto', 'Esqueleto'],
+                  ['mostrarPontos', 'Pontos'],
+                  ['mostrarMusculos', 'Músculos'],
+                  ['mostrarFaciaisECabelo', 'Rosto/Cabelo'],
+                  ['mostrarMalhaFacial', 'Malha facial'],
+                ] as Array<[keyof VisionOverlaySettings, string]>
+              ).map(([chave, label]) => (
+                <label
+                  key={chave}
+                  className="inline-flex items-center gap-1 cursor-pointer select-none px-2 py-0.5 rounded border border-neutral-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+                >
+                  <input
+                    type="checkbox"
+                    checked={overlayOptions[chave]}
+                    onChange={(e) =>
+                      onChangeOverlayOptions({ ...overlayOptions, [chave]: e.target.checked })
+                    }
+                    className="accent-blue-600"
+                  />
+                  <span>{label}</span>
+                </label>
+              ))}
+            </div>
+          )}
+
           <StudioCanvas
             photoUrl={photoUrl}
             imageElement={imageElement}
@@ -1328,6 +1452,8 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             joints={joints}
             selectedJointId={selectedJointId}
             showJointLabels={showJointLabels}
+            visionAnalysis={visionAnalysis}
+            overlayOptions={overlayOptions}
             onPaintMask={(rid, x, y, start) =>
               onPaintMask(
                 rid,
@@ -1371,14 +1497,28 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 3. Ao concluir todas as máscaras, aparecerão as opções de idade (1–60) e o botão para aplicar o filtro e gerar a imagem.
               </p>
             </div>
-          ) : !masksFinalized ? (
+          ) : isDetectingVision ? (
+            <div className="space-y-3">
+              <h2 className="text-sm font-semibold text-neutral-900 dark:text-slate-100">
+                Identificação Automática pela IA Local
+              </h2>
+              <div className="rounded-lg border border-blue-200 dark:border-blue-900 bg-blue-50/70 dark:bg-blue-950/30 p-3 text-xs text-blue-900 dark:text-blue-200 space-y-1.5">
+                <p>
+                  Analisando pessoas, corpo inteiro, 19 articulações, 21 regiões musculares externas, rosto e cabelo em 4 camadas via MediaPipe Holistic offline...
+                </p>
+                <p className="text-[11px] opacity-80">
+                  Nenhuma marcação manual é necessária; tudo é entregue pronto para o motor.
+                </p>
+              </div>
+            </div>
+          ) : wizardActive && !masksFinalized ? (
             <div className="space-y-4">
               <div className="space-y-1">
                 <h2 className="text-sm font-semibold text-neutral-900 dark:text-slate-100">
-                  Sequência de Máscaras ({wizardStageIndex + 1}/{ETAPAS_SEQUENCIA_GUIADA.length})
+                  Correção Manual Opcional ({wizardStageIndex + 1}/{ETAPAS_SEQUENCIA_GUIADA.length})
                 </h2>
                 <p className="text-xs text-neutral-500 dark:text-slate-400">
-                  Conclua cada máscara na sequência para liberar a área <strong>Gerar imagem</strong> com opções de idade e filtro.
+                  Ajuste manualmente apenas se desejar refinar alguma máscara automática e conclua para gerar.
                 </p>
               </div>
 
@@ -1423,13 +1563,15 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   Gerar Imagem
                 </h2>
                 <p className="text-xs text-emerald-700 dark:text-emerald-400">
-                  Máscaras finalizadas ({activeMaskCount} região(ões) pintada(s)). Escolha a idade e aplique o filtro.
+                  {activeMaskCount > 0
+                    ? `Máscaras automáticas prontas (${activeMaskCount} região(ões) ativa(s)). Escolha a idade e aplique o filtro.`
+                    : 'Pronto para processamento: ao gerar, a IA local identifica automaticamente as regiões disponíveis.'}
                 </p>
               </div>
 
               {activeMaskCount === 0 && (
                 <p className="text-xs text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 rounded-lg p-2.5">
-                  Nenhuma região foi pintada ainda. Clique em <strong>Revisar sequência de máscaras</strong> para pintar ao menos uma região antes de gerar.
+                  Caso nenhuma pessoa tenha sido localizada automaticamente, use <strong>Reanalisar automaticamente</strong> ou <strong>Corrigir máscaras manualmente (opcional)</strong>.
                 </p>
               )}
 
@@ -1511,8 +1653,9 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                     onChange={(e) => onChangeInterpolacaoModo(e.target.value)}
                     className="w-full rounded-lg border border-neutral-200 dark:border-slate-700 bg-neutral-50 dark:bg-slate-800 px-2.5 py-1.5 text-xs"
                   >
-                    <option value="bilinear">Bilinear CPU (padrão offline)</option>
-                    <option value="bicubica">Bicúbica (OpenCV no Android)</option>
+                    <option value="bilinear">Bilinear CPU (OpenCV INTER_LINEAR / fallback)</option>
+                    <option value="bicubica">Bicúbica (OpenCV INTER_CUBIC)</option>
+                    <option value="spline_scipy">Spline Cúbica (SciPy map_coordinates)</option>
                   </select>
                 </div>
               </div>
@@ -1650,7 +1793,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           </div>
         ) : (
           <div className="rounded-lg border border-dashed border-neutral-200 dark:border-slate-800 p-8 text-center text-xs text-neutral-500 dark:text-slate-400">
-            Importe uma fotografia acima, conclua cada uma das 4 máscaras na sequência (Corpo inteiro, Articulações, Músculos, Membros e cabeça), selecione a idade e clique em &ldquo;Aplicar filtro e Gerar imagem&rdquo; para ver o resultado aqui embaixo.
+            Importe uma fotografia acima, use a detecção local MediaPipe ou conclua cada uma das 5 máscaras na sequência (Corpo inteiro, Articulações, Músculos, Membros e cabeça, Rosto e Cabelo), selecione a idade e clique em &ldquo;Aplicar filtro e Gerar imagem&rdquo; para ver o resultado aqui embaixo.
           </div>
         )}
       </section>

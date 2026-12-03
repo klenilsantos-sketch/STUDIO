@@ -6,11 +6,11 @@
 #             individuais de cada módulo do painel MOTORES DE TRANSFORMAÇÃO.
 # O que ele controla:
 #   - Persistência de storage/engines_config.json
-#   - Estado real de cada motor (segmentação, rejuvenescimento facial, pele,
-#     cabelo, proporções corporais, reconstrução de detalhes, ia_local)
+#   - Estado real de cada motor (segmentação + MediaPipe, rejuvenescimento facial,
+#     pele, cabelo, proporções corporais, reconstrução de detalhes, ia_local)
 #   - Teste isolado e medição de memória/tempo por módulo em grade RGB 32x32
 # Quais partes utilizam: Configurações -> MOTORES DE TRANSFORMAÇÃO, age_engine.py.
-# Quais arquivos chama: engine/*, engine/local_ai_bridge.py.
+# Quais arquivos chama: engine/*, engine/local_ai_bridge.py, engine/vision_mediapipe.py.
 # Bibliotecas utilizadas: json, os, time, tracemalloc, typing.
 # ==============================================================================
 
@@ -21,7 +21,9 @@ import tracemalloc
 from typing import Any, Dict, List, Optional
 
 from engine.local_ai_bridge import inspecionar_capacidade_ia_local
-from engine.segmentation import TEM_NUMPY
+from engine.segmentation import TEM_NUMPY, TEM_OPENCV, TEM_SKIMAGE
+from engine.skin_reconstruction import TEM_SCIPY
+from engine.vision_mediapipe import TEM_MEDIAPIPE
 
 
 CONFIG_PADRAO_MOTORES: Dict[str, Any] = {
@@ -29,28 +31,29 @@ CONFIG_PADRAO_MOTORES: Dict[str, Any] = {
     "motores": {
         "segmentacao": {
             "id": "segmentacao",
-            "nome": "Motor de Segmentação e Análise Regional",
-            "finalidade": "Detectar pele (YCbCr), sulcos/rugas, brilho capilar e auditar se há informação real antes de reconstruir detalhes.",
+            "nome": "Motor de Segmentação, Análise Regional e Visão Local (MediaPipe)",
+            "finalidade": "Detectar rosto (478 pts), postura (19 articulações), mãos, pele (YCbCr), sulcos/rugas, brilho capilar e suficiência de informação.",
             "estado": "ativo",
             "habilitado": True,
-            "tecnologia": "Matemática / Visão Computacional CPU (YCbCr + Gradiente Direcional)",
-            "biblioteca_modelo": "Python / NumPy (sem modelo neural externo)",
-            "compatibilidade_android": "100% compatível em CPU ARM64/ARMv7",
+            "tecnologia": "MediaPipe Pose/FaceMesh/Hands + OpenCV Sobel/YCbCr + scikit-image",
+            "biblioteca_modelo": "MediaPipe (.tflite embutidos) + OpenCV + NumPy + scikit-image",
+            "compatibilidade_android": "YCbCr/OpenCV/NumPy 100% nativos no APK; MediaPipe requer TFLite/AAR no APK Android",
             "arquivo_codigo": "engine/segmentation.py",
             "parametros": {
                 "limiar_contraste_detalhe": 3.5,
                 "lado_minimo_detalhe_px": 6,
+                "usar_mediapipe": True,
             },
         },
         "rejuvenescimento_facial": {
             "id": "rejuvenescimento_facial",
             "nome": "Motor de Rejuvenescimento Facial",
-            "finalidade": "Atenuar rugas e linhas de expressão (testa, olhos, bochechas, mandíbula) preservando poros naturais, contorno e expressão.",
+            "finalidade": "Atenuar ou acentuar vincos e linhas de expressão (testa, olhos, bochechas, mandíbula) preservando poros naturais, contorno e expressão.",
             "estado": "ativo",
             "habilitado": True,
-            "tecnologia": "Separação de Frequências + Atenuação Direcional de Sulcos + Lift Radial",
-            "biblioteca_modelo": "Python / NumPy / Pillow",
-            "compatibilidade_android": "100% compatível em CPU Android (~25-180 ms)",
+            "tecnologia": "Separação de Frequências (OpenCV/SciPy) + Atenuação Direcional de Sulcos + cv2.remap",
+            "biblioteca_modelo": "OpenCV / NumPy / SciPy / Pillow",
+            "compatibilidade_android": "100% compatível em CPU Android (fallback automático NumPy/OpenCV)",
             "arquivo_codigo": "engine/facial_rejuvenation.py",
             "parametros": {
                 "reducao_rugas": 0.65,
@@ -63,11 +66,11 @@ CONFIG_PADRAO_MOTORES: Dict[str, Any] = {
         "reconstrucao_pele": {
             "id": "reconstrucao_pele",
             "nome": "Motor de Reconstrução e Tratamento de Pele",
-            "finalidade": "Uniformizar tonalidades, atenuar manchas, reparar pequenas imperfeições locais e suavizar transições sem aspecto plástico.",
+            "finalidade": "Uniformizar tonalidades, atenuar manchas, reparar pequenas imperfeições (cv2.inpaint) e suavizar transições sem aspecto plástico.",
             "estado": "ativo",
             "habilitado": True,
-            "tecnologia": "Filtro Bilateral Preservador de Poros + YCbCr + Inpainting por Anel",
-            "biblioteca_modelo": "Python / NumPy",
+            "tecnologia": "Filtro Bilateral (OpenCV/scikit-image) + YCbCr + Inpainting TELEA + SciPy",
+            "biblioteca_modelo": "OpenCV / scikit-image / SciPy / NumPy",
             "compatibilidade_android": "100% compatível em CPU Android",
             "arquivo_codigo": "engine/skin_reconstruction.py",
             "parametros": {
@@ -81,11 +84,11 @@ CONFIG_PADRAO_MOTORES: Dict[str, Any] = {
         "cabelo": {
             "id": "cabelo",
             "nome": "Motor de Cabelo",
-            "finalidade": "Ajustar volume, contorno, tonalidade/pigmentação (incluindo redução de fios brancos preservando brilho) e definição de fios.",
+            "finalidade": "Ajustar volume (cv2.remap), contorno, tonalidade/fios brancos ou prateamento preservando brilho especular e definição de fios.",
             "estado": "ativo",
             "habilitado": True,
             "tecnologia": "Remapeamento Capilar + Crominância Preservando Brilho Especular + Passa-Alta",
-            "biblioteca_modelo": "Python / NumPy",
+            "biblioteca_modelo": "OpenCV / SciPy / NumPy",
             "compatibilidade_android": "100% compatível em CPU Android",
             "arquivo_codigo": "engine/hair_engine.py",
             "parametros": {
@@ -102,8 +105,8 @@ CONFIG_PADRAO_MOTORES: Dict[str, Any] = {
             "finalidade": "Ajustar tronco, ombros, braços, antebraços, mãos, pelve, quadris, coxas, joelhos, pernas, tornozelos e pés respeitando postura e juntas.",
             "estado": "ativo",
             "habilitado": True,
-            "tecnologia": "Remapeamento Inverso Ancorado em Articulações + Curva Hermite",
-            "biblioteca_modelo": "Python / NumPy / OpenCV (cv2.remap)",
+            "tecnologia": "Remapeamento Inverso (cv2.remap) + Suavização de Campo (SciPy) + Curva Hermite",
+            "biblioteca_modelo": "OpenCV (cv2.remap) / SciPy / NumPy",
             "compatibilidade_android": "100% compatível em CPU Android",
             "arquivo_codigo": "engine/body_proportions.py",
             "parametros": {
@@ -116,11 +119,11 @@ CONFIG_PADRAO_MOTORES: Dict[str, Any] = {
         "reconstrucao_detalhes": {
             "id": "reconstrucao_detalhes",
             "nome": "Motor de Reconstrução de Detalhes",
-            "finalidade": "Reforçar definição de olhos, sobrancelhas, nariz, lábios, orelhas, mãos e pés apenas quando houver informação real nos pixels.",
+            "finalidade": "Reforçar definição de olhos, sobrancelhas, nariz, lábios, orelhas, mãos e pés apenas quando houver informação real nos pixels (sem alucinação).",
             "estado": "ativo",
             "habilitado": True,
-            "tecnologia": "Realce Adaptativo Anti-Ruído com Auditoria Anti-Alucinação",
-            "biblioteca_modelo": "Python / NumPy",
+            "tecnologia": "scikit-image unsharp_mask + Realce Anti-Ruído com Auditoria Anti-Alucinação",
+            "biblioteca_modelo": "scikit-image / NumPy (não generativo)",
             "compatibilidade_android": "100% compatível em CPU Android",
             "arquivo_codigo": "engine/detail_reconstruction.py",
             "parametros": {
@@ -198,11 +201,24 @@ class GerenciadorMotores:
         else:
             ia_cfg["estado"] = diag_ia["estado"]
 
+        camadas_ativas = []
+        if TEM_NUMPY:
+            camadas_ativas.append("NumPy")
+        if TEM_OPENCV:
+            camadas_ativas.append("OpenCV")
+        if TEM_SCIPY:
+            camadas_ativas.append("SciPy")
+        if TEM_SKIMAGE:
+            camadas_ativas.append("scikit-image")
+        if TEM_MEDIAPIPE:
+            camadas_ativas.append("MediaPipe")
+        aceleracao_str = f"{' + '.join(camadas_ativas)} CPU" if camadas_ativas else "Python CPU Puro"
+
         for mid, m in motores_merged.items():
             if mid == "ia_local":
                 continue
             m["estado"] = "ativo" if m["habilitado"] else "desativado_pelo_usuario"
-            m["aceleracao_atual"] = "NumPy CPU" if TEM_NUMPY else "Python CPU Puro"
+            m["aceleracao_atual"] = aceleracao_str
 
         return {"versao": CONFIG_PADRAO_MOTORES["versao"], "motores": motores_merged}
 
@@ -269,11 +285,9 @@ class GerenciadorMotores:
             [[215.0 - (y % 4) * 8.0, 165.0 - (x % 3) * 5.0, 138.0] for x in range(w)]
             for y in range(h)
         ]
-        # Inserir um pequeno sulco escuro no meio da área facial e bordas para ter contraste real
         for x in range(10, 22):
             grade_pele[12][x] = [140.0, 105.0, 88.0]
         mapa_prot = [[0.0 for _ in range(w)] for _ in range(h)]
-        # Região bloqueada no canto superior esquerdo (0..4, 0..4)
         for yy in range(5):
             for xx in range(5):
                 mapa_prot[yy][xx] = 1.0
@@ -343,7 +357,7 @@ class GerenciadorMotores:
             px_pele = sum(1 for row in pele for v in row if v > 0.3)
             px_rugas = sum(1 for row in rugas for v in row if v > 0.05)
             aprovado = px_pele > 0 and seg_f["tem_regiao_facial"] and seg_c["tem_cabelo"]
-            detalhes = f"Segmentação OK: {px_pele} px de pele YCbCr e {px_rugas} px de sulco detectados."
+            detalhes = f"Segmentação OK: {px_pele} px de pele YCbCr e {px_rugas} px de sulco detectados (MediaPipe={TEM_MEDIAPIPE})."
             operacoes = [detalhes]
         elif motor_id == "rejuvenescimento_facial":
             seg_f = segmentar_subregioes_faciais(mascaras_demo, [], w, h)
@@ -378,7 +392,7 @@ class GerenciadorMotores:
             operacoes = res["operacoes"]
         elif motor_id == "ia_local":
             res = executar_inferencia_ia_local_se_disponivel(grade_pele, raiz_projeto=self.raiz)
-            aprovado = True  # Passa no diagnóstico honesto mesmo quando runtime/modelo não estão instalados
+            aprovado = True
             detalhes = str(res["motivo"])
             operacoes = [detalhes]
 

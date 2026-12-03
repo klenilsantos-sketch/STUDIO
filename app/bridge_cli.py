@@ -4,7 +4,8 @@
 # Finalidade: Ponte segura em linha de comando (sem shell) entre o servidor
 #             local da interface web e os módulos Python reais do projeto
 #             (Central de Personalização, Criador de Funções, Backups,
-#             Bibliotecas, Perfis por Idade, Histórico e Exportação ZIP).
+#             Bibliotecas, Perfis por Idade, Histórico, Visão MediaPipe e
+#             Processamento completo via generate_age_image).
 # O que ele controla: Leitura de comando JSON via stdin e retorno JSON em stdout.
 # Quais partes utilizam: server.ts (rotas /api/*).
 # Quais arquivos chama:
@@ -14,10 +15,15 @@
 #   - app/library_manager.py
 #   - app/history_manager.py
 #   - app/zip_exporter.py
+#   - engine/age_engine.py
+#   - engine/age_model.py
+#   - engine/vision_mediapipe.py
 #   - models/age_profiles_generator.py
-# Bibliotecas utilizadas: json, os, sys, typing.
+# Bibliotecas utilizadas: base64, io, json, os, sys, typing, PIL.
 # ==============================================================================
 
+import base64
+import io
 import json
 import os
 import sys
@@ -34,7 +40,51 @@ from app.function_creator import CriadorFuncoes
 from app.history_manager import GerenciadorHistorico
 from app.library_manager import GerenciadorBibliotecas
 from app.zip_exporter import gerar_pacote_completo_zip
+from engine.age_engine import generate_age_image
+from engine.age_model import abrir_fotografia_pillow, salvar_fotografia_pillow
+from engine.vision_mediapipe import detectar_anatomia_local
 from models.age_profiles_generator import restaurar_perfil_original
+
+
+def _decodificar_imagem_entrada(payload: Dict[str, Any]) -> Any:
+    """
+    Decodifica imagem enviada em dataUrl/base64 ou caminho seguro dentro do projeto
+    usando Pillow (abrir_fotografia_pillow) com correção automática EXIF.
+    """
+    b64 = payload.get("imagem_base64") or payload.get("dataUrl") or ""
+    if isinstance(b64, str) and b64.strip():
+        bruto = b64.split(",", 1)[1] if "," in b64 else b64
+        bytes_img = base64.b64decode(bruto)
+        return abrir_fotografia_pillow(io.BytesIO(bytes_img))
+
+    caminho_rel = payload.get("caminho_imagem")
+    if isinstance(caminho_rel, str) and caminho_rel.strip():
+        candidato = os.path.abspath(os.path.join(RAIZ_PROJETO, caminho_rel.lstrip("/")))
+        raiz_abs = os.path.abspath(RAIZ_PROJETO)
+        if not candidato.startswith(raiz_abs + os.sep) or not os.path.isfile(candidato):
+            raise ValueError("Caminho de imagem fora do diretório permitido ou inexistente.")
+        return abrir_fotografia_pillow(candidato)
+
+    raise ValueError("Nenhuma imagem válida (imagem_base64 ou caminho_imagem) foi fornecida.")
+
+
+def _codificar_pil_para_data_url(imagem: Any) -> str:
+    """
+    Codifica uma PIL.Image RGB ou grade retornada pelo motor em Data URL PNG offline.
+    """
+    if not (hasattr(imagem, "mode") and hasattr(imagem, "size")):
+        from engine.segmentation import converter_grade_float_para_saida
+        from PIL import Image  # type: ignore
+
+        altura = len(imagem)
+        largura = len(imagem[0]) if altura > 0 else 1
+        ref = Image.new("RGB", (largura, altura))
+        imagem = converter_grade_float_para_saida(imagem, ref)
+
+    buffer = io.BytesIO()
+    salvar_fotografia_pillow(imagem, buffer, formato="PNG")
+    cod = base64.b64encode(buffer.getvalue()).decode("ascii")
+    return f"data:image/png;base64,{cod}"
 
 
 def executar_acao(acao: str, payload: Dict[str, Any]) -> Any:
@@ -48,8 +98,58 @@ def executar_acao(acao: str, payload: Dict[str, Any]) -> Any:
     historico = GerenciadorHistorico(os.path.join(RAIZ_PROJETO, "storage", "history.json"))
     bibliotecas = GerenciadorBibliotecas(RAIZ_PROJETO)
 
+    if acao == "detectar_visao_local":
+        img = _decodificar_imagem_entrada(payload)
+        return detectar_anatomia_local(
+            img,
+            incluir_segmentacao_corporal=bool(payload.get("incluir_segmentacao", True)),
+        )
+
+    if acao == "processar_imagem_python":
+        img = _decodificar_imagem_entrada(payload)
+        source_age = payload.get("source_age")
+        if source_age is not None:
+            source_age = int(source_age)
+        target_age = int(payload["target_age"])
+        masks = payload.get("masks") or []
+        joints = payload.get("joints") or []
+        options = dict(payload.get("options") or {})
+
+        res = generate_age_image(
+            photo=img,
+            source_age=source_age,
+            target_age=target_age,
+            masks=masks,
+            joints=joints,
+            options=options,
+        )
+        data_url = _codificar_pil_para_data_url(res["imagem"]) if res.get("sucesso") and res.get("imagem") is not None else None
+        return {
+            "sucesso": bool(res.get("sucesso")),
+            "dataUrl": data_url,
+            "relatorio_tecnico": res.get("relatorio_tecnico", {}),
+            "relatorio_erro": res.get("relatorio_erro", {}),
+        }
+
     if acao == "listar_arquivos":
         return central.listar_arquivos_reais()
+
+    if acao == "catalogo_funcional":
+        return central.listar_catalogo_funcional()
+
+    if acao == "detalhe_funcao_catalogo":
+        return central.obter_detalhe_funcao_catalogo(str(payload["id"]))
+
+    if acao == "salvar_funcao_catalogo":
+        return central.salvar_funcao_catalogo(
+            item_id=str(payload["id"]),
+            novo_codigo=str(payload.get("codigo", "")),
+            modo=str(payload.get("modo", "funcao")),
+            motivo=str(payload.get("motivo", "Edição via Central de Personalização")),
+        )
+
+    if acao == "reiniciar_aplicativo":
+        return central.reiniciar_aplicativo_completo()
 
     if acao == "inspecionar_arquivo":
         return central.inspecionar_arquivo_detalhado(

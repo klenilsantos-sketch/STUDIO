@@ -5,6 +5,8 @@ import type {
   MaskToolType,
   MaskViewMode,
   StudioMode,
+  VisionDetectResponse,
+  VisionOverlaySettings,
 } from '../types/studio';
 
 interface StudioCanvasProps {
@@ -21,6 +23,8 @@ interface StudioCanvasProps {
   joints: JointPointState[];
   selectedJointId: string;
   showJointLabels: boolean;
+  visionAnalysis: VisionDetectResponse | null;
+  overlayOptions: VisionOverlaySettings;
   onPaintMask: (regionId: string, xNorm: number, yNorm: number, isStart: boolean) => void;
   onRepositionMask: (regionId: string, dxNorm: number, dyNorm: number, isStart: boolean) => void;
   onMoveJoint: (jointId: string, xNorm: number, yNorm: number, isStart: boolean) => void;
@@ -41,6 +45,8 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
   joints,
   selectedJointId,
   showJointLabels,
+  visionAnalysis,
+  overlayOptions,
   onPaintMask,
   onRepositionMask,
   onMoveJoint,
@@ -79,115 +85,187 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
       return;
     }
 
-    // Desenhar máscaras visíveis
-    const activeMasks = Object.values(masks).filter(
-      (m) => m.visivel && (m.tracos.length > 0 || m.bloqueada),
-    );
+    // 1. Desenhar regiões segmentadas / máscaras em cores diferentes por camada
+    if (overlayOptions.mostrarRegioesSegmentadas) {
+      const activeMasks = Object.values(masks).filter((m) => {
+        if (!m.visivel || (m.tracos.length === 0 && !m.bloqueada)) return false;
+        if (m.camada === 'corporal' && !overlayOptions.mostrarSilhueta) return false;
+        if (m.camada === 'esqueleto' && !overlayOptions.mostrarEsqueleto) return false;
+        if (m.camada === 'muscular' && !overlayOptions.mostrarMusculos) return false;
+        if ((m.camada === 'facial' || m.camada === 'cabelo') && !overlayOptions.mostrarFaciaisECabelo) return false;
+        return true;
+      });
 
-    for (const masc of activeMasks) {
-      const [r, g, b] = masc.cor_rgb;
-      const isConcluded = Boolean(masc.concluida);
-      const effectiveMode = masc.id_regiao === selectedRegionId ? maskViewMode : masc.modo_visualizacao;
-      const baseAlpha = Math.max(0.1, Math.min(0.85, 1 - masc.transparencia));
-      const alpha = isConcluded ? Math.min(0.11, Math.max(0.06, baseAlpha)) : baseAlpha;
+      for (const masc of activeMasks) {
+        const [r, g, b] = masc.cor_rgb;
+        const isConcluded = Boolean(masc.concluida);
+        const isSelected = masc.id_regiao === selectedRegionId;
+        const effectiveMode = isSelected ? maskViewMode : masc.modo_visualizacao;
+        const baseAlpha = Math.max(0.1, Math.min(0.85, 1 - masc.transparencia));
+        const alpha = isConcluded
+          ? masc.id_regiao === 'mascara_corporal'
+            ? 0.08
+            : Math.min(0.22, Math.max(0.12, baseAlpha))
+          : baseAlpha;
 
-      if (masc.tracos.length > 0) {
-        if (effectiveMode === 'colorida' || effectiveMode === 'sobreposta') {
-          ctx.save();
-          ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${alpha})`;
-          for (const t of masc.tracos) {
-            ctx.beginPath();
-            ctx.arc(t.x * width, t.y * height, Math.max(4, t.r), 0, Math.PI * 2);
-            ctx.fill();
+        if (masc.tracos.length > 0) {
+          if (effectiveMode === 'colorida' || effectiveMode === 'sobreposta') {
+            ctx.save();
+            ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${alpha})`;
+            for (const t of masc.tracos) {
+              ctx.beginPath();
+              ctx.arc(t.x * width, t.y * height, Math.max(4, t.r), 0, Math.PI * 2);
+              ctx.fill();
+            }
+            if (isConcluded) {
+              ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${isSelected ? 0.85 : 0.38})`;
+              ctx.lineWidth = isSelected ? 2 : 1;
+              ctx.beginPath();
+              ctx.ellipse(
+                masc.centro_x * width,
+                masc.centro_y * height,
+                masc.raio_x * width,
+                masc.raio_y * height,
+                0,
+                0,
+                Math.PI * 2,
+              );
+              ctx.stroke();
+            }
+            ctx.restore();
           }
-          // Contorno sutil quando concluída para ainda ser identificável sem cobrir a foto
-          if (isConcluded) {
-            ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, 0.22)`;
-            ctx.lineWidth = 1;
-            ctx.beginPath();
-            ctx.ellipse(
-              masc.centro_x * width,
-              masc.centro_y * height,
-              masc.raio_x * width,
-              masc.raio_y * height,
-              0,
-              0,
-              Math.PI * 2,
-            );
-            ctx.stroke();
-          }
-          ctx.restore();
-        }
 
-        if (effectiveMode === 'contorno' || effectiveMode === 'sobreposta') {
-          ctx.save();
-          ctx.strokeStyle = masc.bloqueada
-            ? `rgba(239, 68, 68, ${isConcluded ? 0.32 : 1})`
-            : `rgba(${r}, ${g}, ${b}, ${isConcluded ? 0.22 : 1})`;
-          ctx.lineWidth = isConcluded ? 1 : masc.id_regiao === selectedRegionId ? 2 : 1.25;
-          if (masc.bloqueada) {
-            ctx.setLineDash([4, 3]);
+          if (effectiveMode === 'contorno' || effectiveMode === 'sobreposta') {
+            ctx.save();
+            ctx.strokeStyle = masc.bloqueada
+              ? `rgba(239, 68, 68, ${isConcluded ? 0.45 : 1})`
+              : `rgba(${r}, ${g}, ${b}, ${isConcluded ? 0.36 : 1})`;
+            ctx.lineWidth = isConcluded ? 1.1 : isSelected ? 2 : 1.25;
+            if (masc.bloqueada) {
+              ctx.setLineDash([4, 3]);
+            }
+            for (const t of masc.tracos) {
+              ctx.beginPath();
+              ctx.arc(t.x * width, t.y * height, Math.max(4, t.r), 0, Math.PI * 2);
+              ctx.stroke();
+            }
+            if (isSelected && !isConcluded) {
+              ctx.setLineDash([6, 4]);
+              ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, 0.85)`;
+              ctx.beginPath();
+              ctx.ellipse(
+                masc.centro_x * width,
+                masc.centro_y * height,
+                masc.raio_x * width + masc.margem_px,
+                masc.raio_y * height + masc.margem_px,
+                0,
+                0,
+                Math.PI * 2,
+              );
+              ctx.stroke();
+            }
+            ctx.restore();
           }
-          for (const t of masc.tracos) {
-            ctx.beginPath();
-            ctx.arc(t.x * width, t.y * height, Math.max(4, t.r), 0, Math.PI * 2);
-            ctx.stroke();
-          }
-          // Anel da margem configurada apenas enquanto a máscara está sendo editada
-          if (masc.id_regiao === selectedRegionId && !isConcluded) {
-            ctx.setLineDash([6, 4]);
-            ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, 0.85)`;
-            ctx.beginPath();
-            ctx.ellipse(
-              masc.centro_x * width,
-              masc.centro_y * height,
-              masc.raio_x * width + masc.margem_px,
-              masc.raio_y * height + masc.margem_px,
-              0,
-              0,
-              Math.PI * 2,
-            );
-            ctx.stroke();
-          }
-          ctx.restore();
         }
       }
     }
 
-    // Desenhar articulações ativas (ficam discretas fora da etapa de articulações)
-    const activeJoints = joints.filter((j) => !j.excluido);
-    for (const joint of activeJoints) {
-      const jx = joint.x * width;
-      const jy = joint.y * height;
-      const isSelected = joint.id_ponto === selectedJointId;
-      const jointEditMode = studioMode === 'articulacao';
-
+    // 2. Contorno externo da pessoa (separação pessoa vs fundo)
+    const contorno = visionAnalysis?.contorno_pessoa;
+    if (overlayOptions.mostrarContorno && contorno && contorno.length >= 3) {
       ctx.save();
-      ctx.globalAlpha = jointEditMode || isSelected ? 1 : 0.42;
       ctx.beginPath();
-      ctx.arc(jx, jy, isSelected ? 7 : jointEditMode ? 5 : 3.5, 0, Math.PI * 2);
-      ctx.fillStyle = joint.bloqueado
-        ? '#f59e0b'
-        : isSelected
-          ? '#2563eb'
-          : '#ffffff';
-      ctx.fill();
-      ctx.lineWidth = jointEditMode ? 2 : 1.2;
-      ctx.strokeStyle = '#0f172a';
+      ctx.moveTo(contorno[0][0] * width, contorno[0][1] * height);
+      for (let i = 1; i < contorno.length; i++) {
+        ctx.lineTo(contorno[i][0] * width, contorno[i][1] * height);
+      }
+      ctx.closePath();
+      ctx.strokeStyle = 'rgba(16, 185, 129, 0.92)';
+      ctx.lineWidth = 2;
       ctx.stroke();
+      ctx.restore();
+    }
 
-      if (showJointLabels && (jointEditMode || isSelected)) {
-        ctx.font = '500 11px DM Sans, sans-serif';
-        const text = joint.nome_exibicao;
-        const tw = ctx.measureText(text).width + 8;
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
-        ctx.fillRect(jx + 9, jy - 9, tw, 18);
-        ctx.fillStyle = '#f8fafc';
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(text, jx + 13, jy);
+    // 3. Malha facial (olhos, sobrancelhas, nariz, lábios e contorno)
+    const polilinhas = visionAnalysis?.pontos_faciais?.malha_polilinhas;
+    if (overlayOptions.mostrarMalhaFacial && polilinhas) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.88)';
+      ctx.lineWidth = 1.2;
+      for (const pts of Object.values(polilinhas)) {
+        if (!pts || pts.length < 2) continue;
+        ctx.beginPath();
+        ctx.moveTo(pts[0][0] * width, pts[0][1] * height);
+        for (let i = 1; i < pts.length; i++) {
+          ctx.lineTo(pts[i][0] * width, pts[i][1] * height);
+        }
+        ctx.stroke();
       }
       ctx.restore();
+    }
+
+    // 4. Esqueleto identificado conectado pelas posições atuais das articulações
+    const activeJoints = joints.filter((j) => !j.excluido);
+    const activeJointMap = new Map(activeJoints.map((j) => [j.id_ponto, j]));
+    const conexoes = visionAnalysis?.esqueleto_conexoes;
+    if (overlayOptions.mostrarEsqueleto && conexoes && conexoes.length > 0) {
+      ctx.save();
+      for (const link of conexoes) {
+        const jA = activeJointMap.get(link.de);
+        const jB = activeJointMap.get(link.para);
+        if (!jA || !jB) continue;
+        const altaConf = link.confianca >= 0.7;
+        ctx.strokeStyle = altaConf ? 'rgba(34, 197, 94, 0.9)' : 'rgba(245, 158, 11, 0.88)';
+        ctx.lineWidth = studioMode === 'articulacao' ? 2.4 : 1.9;
+        ctx.beginPath();
+        ctx.moveTo(jA.x * width, jA.y * height);
+        ctx.lineTo(jB.x * width, jB.y * height);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // 5. Pontos anatômicos com indicador de confiança
+    if (overlayOptions.mostrarPontos) {
+      for (const joint of activeJoints) {
+        const jx = joint.x * width;
+        const jy = joint.y * height;
+        const isSelected = joint.id_ponto === selectedJointId;
+        const jointEditMode = studioMode === 'articulacao';
+        const conf = joint.confianca;
+
+        ctx.save();
+        ctx.globalAlpha = jointEditMode || isSelected ? 1 : 0.82;
+        ctx.beginPath();
+        ctx.arc(jx, jy, isSelected ? 7 : jointEditMode ? 5.2 : 4, 0, Math.PI * 2);
+        ctx.fillStyle = joint.bloqueado
+          ? '#f59e0b'
+          : isSelected
+            ? '#2563eb'
+            : conf != null
+              ? conf >= 0.7
+                ? '#22c55e'
+                : '#f59e0b'
+              : '#ffffff';
+        ctx.fill();
+        ctx.lineWidth = jointEditMode ? 2 : 1.3;
+        ctx.strokeStyle = '#0f172a';
+        ctx.stroke();
+
+        if (showJointLabels && (jointEditMode || isSelected)) {
+          ctx.font = '500 11px DM Sans, sans-serif';
+          const text =
+            conf != null ? `${joint.nome_exibicao} (${Math.round(conf * 100)}%)` : joint.nome_exibicao;
+          const tw = ctx.measureText(text).width + 8;
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.84)';
+          ctx.fillRect(jx + 9, jy - 9, tw, 18);
+          ctx.fillStyle = '#f8fafc';
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(text, jx + 13, jy);
+        }
+        ctx.restore();
+      }
     }
 
     // Preview do pincel no modo máscara
@@ -212,6 +290,8 @@ export const StudioCanvas: React.FC<StudioCanvasProps> = ({
     brushSize,
     showJointLabels,
     hoverPos,
+    visionAnalysis,
+    overlayOptions,
   ]);
 
   const getNormalizedCoords = (e: React.PointerEvent<HTMLCanvasElement>): { x: number; y: number } => {

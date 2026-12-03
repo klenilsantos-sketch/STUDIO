@@ -1,0 +1,41 @@
+{
+  "aguardando_reinicializacao": false,
+  "ultimo_reinicio": "2026-12-03 14:48:46",
+  "alteracoes_pendentes": [],
+  "historico_aplicacoes": [],
+  "status_ultimo_reinicio": {
+    "reiniciado_em": "2026-12-03 14:48:46",
+    "sucesso": true,
+    "modulos_python_carregados": [
+      {
+        "caminho": "app/customization_center.py",
+        "modulo": "app.customization_center",
+        "carregado": true,
+        "erro": null
+      },
+      {
+        "caminho": "engine/age_engine.py",
+        "modulo": "engine.age_engine",
+        "carregado": true,
+        "erro": null
+      },
+      {
+        "caminho": "engine/age_model.py",
+        "modulo": "engine.age_model",
+        "carregado": true,
+        "erro": null
+      },
+      {
+        "caminho": "engine/vision_mediapipe.py",
+        "modulo": "engine.vision_mediapipe",
+        "carregado": true,
+        "erro": null
+      }
+    ],
+    "falhas_carregamento": [],
+    "arquivos_interface_recarregar": [],
+    "servidor_node_alterado": false,
+    "alteracoes_carregadas_count": 0,
+    "mensagem": "Aplicativo reiniciado em 2026-12-03 14:48:46: 4 módulo(s) Python recarregado(s) com sucesso."
+  }
+}

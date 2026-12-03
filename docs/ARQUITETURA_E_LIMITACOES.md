@@ -1,55 +1,71 @@
-# STUDIO ANDROID CPU (v2.0.0) — Arquitetura, Funcionamento e Limitações Reais
+# STUDIO ANDROID CPU (v2.0.0) — Arquitetura, Bibliotecas Locais e Limitações Reais
 
 ## 1. Propósito do Aplicativo
-O **STUDIO ANDROID CPU** é um editor fotográfico offline executado localmente na CPU do smartphone (ou desktop), desenvolvido em Python (Kivy, Pillow, NumPy, OpenCV) e acompanhado de uma estação web espelho em CPU para inspeção e edição completa.
-
-Seu objetivo é transformar a aparência corporal e facial de pessoas entre **1 e 60 anos** (por exemplo, transformar uma pessoa adulta de 46 anos em aparência natural de 18 anos mantendo identidade e coerência) sem servidores externos, sem nuvem e sem simulações enganosas.
+O **STUDIO ANDROID CPU** é um editor fotográfico 100% offline executado localmente em CPU (Android/Desktop), integrando diretamente **Pillow, NumPy, OpenCV, SciPy, scikit-image e MediaPipe** ao motor anatômico por idades (1 a 60 anos), sem servidores externos, sem APIs pagas e sem simulações enganosas.
 
 ---
 
-## 2. Arquitetura Modular de Motores e Gerenciadores
+## 2. Papel Real de Cada Biblioteca Integrada
 
-### Motores de Processamento (`engine/`)
-1. `engine/segmentation.py` — Detecção de pele em espaço YCbCr, cálculo direcional de rugas e sulcos, mapa de cabelo/brilho especular, segmentação de sub-regiões faciais e verificação `verificar_informacao_suficiente` (anti-alucinação).
-2. `engine/facial_rejuvenation.py` — Separação de frequências em duas escalas (micro-poros vs sulcos médios), atenuação ou acentuação bidirecional de vincos conforme idade origem->destino, uniformização em testa/olhos/bochechas/queixo/mandíbula e proteção de expressão.
-3. `engine/skin_reconstruction.py` — Filtro bilateral preservador de textura/poros em rosto e corpo, uniformização cromática em YCbCr, equalização suave de iluminação entre pele facial e corporal, reconstrução pontual por anel vizinho e suavização explícita de transição nas bordas.
-4. `engine/hair_engine.py` — Ajuste geométrico de volume capilar, suavização de contorno, redução de fios brancos ou prateamento progressivo bidirecional preservando brilho especular natural e reforço direcional dos fios.
-5. `engine/body_proportions.py` — Motor expandido de proporções corporais em 15 grupos independentes (incluindo `tornozelos`) ancorado em articulações e validado contra a postura corporal (`frente`, `costas`, `perfil`, `tres_quartos`, etc.).
-6. `engine/detail_reconstruction.py` — Realce adaptativo anti-ruído para olhos, sobrancelhas, nariz, lábios, orelhas, contorno facial, mãos e pés, executado **somente** quando há resolução (>= 6 px) e contraste reais suficientes.
-7. `engine/quality_evaluator.py` — Avaliador matemático automático que mede preservação de poros, correlação estrutural da identidade, suavidade nas bordas das máscaras, consistência luminosa e invariância absoluta (0 pixels violados) em áreas bloqueadas.
-8. `engine/local_ai_bridge.py` — Inspeção real de `onnxruntime` / `tflite-runtime` e pesos INT8/FP16 em `models/local_ai/`, com executor NCHW (`executar_modelo_onnx_imagem`) quando realmente disponíveis. Nunca simula IA.
-9. `engine/age_model.py` — Executor geométrico base, interpolação bilinear/bicúbica, aplicação de restrições centralizadas (`REGRAS_MOTOR_CONFIG` + 16 regras) e proteção estrita de áreas bloqueadas.
-10. `engine/age_engine.py` — Pipeline integrado completo em 15 etapas (`generate_age_image`) com escalonamento proporcional relativo (origem → destino em 1–60 anos), `tracemalloc` e relatório técnico completo.
-
-### Gerenciadores e Dados (`app/`, `models/`, `storage/`)
-- `app/engines_manager.py` + `storage/engines_config.json` — Controlam estado, ativação, parâmetros editáveis e testes individuais (tempo e `tracemalloc`) para a aba **MOTORES DE TRANSFORMAÇÃO**.
-- `models/anatomical_definitions.py` — 32 regiões de esqueleto/membros + 21 musculares externas + 10 faciais/detalhes + 3 capilares + 19 articulações em 15 grupos de parâmetros (com `tornozelos` independente).
-- `models/age_profiles_generator.py` + `models/age_profiles.json` — 60 perfis totalmente independentes (1 a 60 anos) com parâmetros anatômicos e fatores bidirecionais dos motores.
-- `app/customization_center.py` — Inspeção AST, edição por função ou arquivo completo, `"Salvar como Nova Versão"`, teste real em sandbox 32x32, diff, backup automático e restauração.
+1. **MediaPipe (`engine/vision_mediapipe.py`)**
+   - **O que executa localmente**: utiliza `MediaPipe Holistic` (`model_complexity=1`, `enable_segmentation=True`, `refine_face_landmarks=True`) como primeira opção, complementado por `FaceMesh` (com recorte automático da cabeça em fotos de corpo inteiro), `Hands` e `SelfieSegmentation`, além de inspecionar as classes `Tasks Vision` disponíveis no pacote.
+   - **Anatomia e máscaras automáticas**: identifica contorno da pessoa (separação pessoa vs fundo), cabeça, pescoço, ombros, braços, antebraços, cotovelos, punhos, mãos/dedos (21 pontos/mão), tórax, abdômen, pelve, quadris, coxas, joelhos, pernas, tornozelos/pés, 19 articulações oficiais, esqueleto completo e malha facial de 478 marcos.
+   - **Regiões ausentes não inventadas**: quando uma parte está oculta, de costas ou fora do enquadramento (`enquadramento_parcial`), o ponto/região é marcado em `regioes_nao_identificadas` com motivo explícito e **não** entra nas transformações automáticas.
+   - **Modelos embutidos vs externos**: o pacote desktop `mediapipe==0.10.14` já traz 13 arquivos `.tflite` (total ~24,2 MB, licença Apache 2.0, detalhados em `models/local_ai/README.md`); nenhum download ocorre durante o processamento. O modo `model_complexity=2` é evitado propositalmente porque requer download externo do `pose_landmark_heavy.tflite`.
+2. **OpenCV (`engine/age_model.py`, `segmentation.py`, `skin_reconstruction.py`, `facial_rejuvenation.py`, `hair_engine.py`, `body_proportions.py`, `vision_mediapipe.py`)**
+   - **O que executa localmente**: extração de contornos (`cv2.findContours`), fechamento morfológico, máscaras pintadas (`cv2.circle`), conversão YCbCr, gradientes `cv2.Sobel`, filtro bilateral (`cv2.bilateralFilter`), reparo pontual (`cv2.inpaint` TELEA) e remapeamento geométrico inverso (`cv2.remap`).
+3. **scikit-image (`engine/segmentation.py`, `skin_reconstruction.py`, `detail_reconstruction.py`, `quality_evaluator.py`)**
+   - **O que executa localmente**: realce conservador de nitidez (`unsharp_mask`) somente após passar na auditoria de informação mínima, detecção de bordas `Sobel`, denoising bilateral opcional e métrica objetiva de similaridade estrutural `SSIM`.
+4. **SciPy (`engine/age_model.py`, `facial_rejuvenation.py`, `skin_reconstruction.py`, `hair_engine.py`, `body_proportions.py`)**
+   - **O que executa localmente**: suavização gaussiana de campos de deslocamento multi-região (`ndimage.gaussian_filter`), filtros locais e interpolação spline cúbica opcional (`map_coordinates`, modo `spline_scipy`).
+5. **NumPy (`engine/*.py`)**
+   - **O que executa localmente**: processamento vetorizado em `float32`, grades de coordenadas, proteção binária bit a bit de áreas bloqueadas (`np.where`), curvas Hermite e estatísticas de luminância.
+6. **Pillow (`engine/age_model.py`, `segmentation.py`, `app/bridge_cli.py`)**
+   - **O que executa localmente**: abertura de fotografias com correção automática de orientação EXIF (`ImageOps.exif_transpose`), conversão RGB segura e exportação em alta qualidade (PNG/JPEG).
 
 ---
 
-## 3. Matriz de Estado das Capacidades em Android CPU
+## 3. Compatibilidade Real com Android APK (Buildozer / python-for-android)
 
-1. **Efetivamente implementadas e validadas em CPU**: remapeamento proporcional relativo bidirecional (1–60), separação de frequências em duas escalas, filtro bilateral + equalização luminosa facial/corporal, motor capilar bidirecional, avaliador automático de qualidade, proteção bit a bit de áreas bloqueadas, backups/edição AST/ZIP.
-2. **Implementadas parcialmente / dependentes da cobertura do usuário**: refinamento mandibular e ajuste de proporções corporais dependem da precisão das máscaras e articulações pintadas; detalhes de olhos/lábios dependem de contraste e resolução mínima reais (>= 6 px) nos pixels originais.
-3. **Dependentes de modelos neurais locais opcionais (`.tflite` / `.onnx` INT8)**: segmentação automática sem pintura manual, marcos faciais automáticos e restauração neural facial INT8 (`<= 40 MB`, requer `onnxruntime`/`tflite-runtime` no APK e aparelho ARM64 com >= 4 GB RAM).
-4. **Incompatíveis com hardware CPU de smartphone Android**: modelos generativos de difusão/SDXL/Flux (> 2–8 GB), troca automática de vestuário ou calçados e criação de elementos ausentes (dentes novos, olhos fechados abertos, troca de roupa como em referências ilustrativas generativas).
-
----
-
-## 4. Compatibilidade Real com Android CPU & Quantização
-
-| Componente / Abordagem | Tamanho aprox. no APK | RAM mínima no Android | Viabilidade em CPU Android | Observação técnica |
-| :--- | :--- | :--- | :--- | :--- |
-| Núcleo Python + Pillow + NumPy + OpenCV | ~28–45 MB | 512 MB – 1 GB | Alta (100% viável) | Execução determinística dos módulos matemáticos/visão computacional |
-| `tflite-runtime` + modelo compacto INT8 (~4–12 MB) | +12–22 MB | 1.5 – 2 GB | Média/Alta (ARM64) | Viável apenas para segmentação/super-resolução leve com quantização INT8 |
-| `onnxruntime` mobile + modelo INT8 (~15–40 MB) | +25–65 MB | 2 – 4 GB | Média (ARM64) | FP32 é lento demais; recomenda-se INT8 e receita python-for-android dedicada |
-| Modelos de Difusão / SDXL / FLUX / Troca de roupa | > 2.000 MB | > 8 GB RAM | **Inviável em CPU celular** | Causa OOM (Out-of-Memory), superaquecimento e inviabiliza APK offline |
+| Biblioteca | Ambiente Linux / Python CPU | Android APK (Buildozer / p4a) | Estratégia implementada no motor |
+| :--- | :--- | :--- | :--- |
+| **Pillow** | Instalada e ativa | **Compatível nativa** (`pillow` no `buildozer.spec`) | Compilação direta C/NDK no APK |
+| **NumPy** | Instalada (`1.24.2`) | **Compatível nativa** (`numpy` no `buildozer.spec`) | Compilação direta ARM64/ARMv7 |
+| **OpenCV** | Instalada (`4.9.0`) | **Compatível nativa** (`opencv` no `buildozer.spec`) | Compilação direta C++ NDK (~25–35 MB) |
+| **MediaPipe** | Instalada (`0.10.14`, `.tflite` embutidos) | **Wheel desktop NÃO compila direto via p4a** | No APK Android requer `tflite-runtime` com `.tflite` em `models/local_ai/` ou MediaPipe Android AAR via `pyjnius` |
+| **SciPy** | Instalada (`1.10.1`) | **Parcial/complexa** (sem receita p4a plug-and-play por Fortran) | Fallback automático para OpenCV / NumPy sem quebrar o app |
+| **scikit-image** | Instalada (`0.19.3`) | **Parcial/complexa** (depende de SciPy/Cython) | Fallback automático para OpenCV / NumPy no APK mínimo |
 
 ---
 
-## 5. Limitações Técnicas Declaradas com Honestidade
-1. **Dependência de informação real nos pixels**: O módulo `engine/detail_reconstruction.py` verifica tamanho mínimo (>= 6 px) e contraste local mínimo antes de realçar qualquer região.
-2. **Sem alucinação generativa**: O aplicativo **não inventa** roupas novas, calçados, dentes ou feições inexistentes. Trabalha sobre estrutura, frequências, crominância, iluminação, contraste e proporções da foto real.
-3. **Recarregamento vs. Novo APK**: Alterações em parâmetros (`age_profiles.json`, `engines_config.json`) e módulos Python aplicam-se na hora no ambiente de desenvolvimento; bibliotecas nativas (`requirements.txt`, `buildozer.spec`, binários `.so`/ARM64) exigem recompilação completa do APK via Buildozer.
+## 4. Limites Honestos de Qualidade (O Que NÃO É IA Generativa)
+
+1. **OpenCV, Pillow, NumPy, SciPy e scikit-image NÃO são IA generativa**:
+   - Eles executam álgebra de pixels, filtros espaciais/frequenciais, detecção de bordas e deformações geométricas sobre os pixels **já existentes** na foto.
+   - Eles **não conseguem** inventar feições ausentes, abrir olhos fechados, criar dentes novos, regenerar calvície com fios inéditos ou trocar vestuário/calçados automaticamente.
+2. **MediaPipe realiza detecção geométrica/segmentação, não geração de imagem**:
+   - Ele localiza com precisão onde estão rosto, olhos, nariz, lábios, contorno, mãos, articulações e silhueta, fornecendo coordenadas reais para o motor geométrico e de máscaras.
+3. **Auditoria Anti-Alucinação (`verificar_informacao_suficiente`)**:
+   - Regiões menores que `6 px` ou com desvio de contraste abaixo do limiar (`3.5`) são recusadas explicitamente na reconstrução de detalhes e registradas no relatório técnico.
+4. **Rejuvenescimento/Envelhecimento bidirecional (1 a 60 anos)**:
+   - Cada uma das 60 idades em `models/age_profiles.json` possui parâmetros geométricos e de textura próprios; `generate_age_image` calcula razões proporcionais relativas (`source_age -> target_age`) e adapta suavização de rugas, equalização de pele, tonalidade capilar e proporções sem aplicar efeito uniforme cego.
+
+---
+
+## 5. Avaliação Real em CPU (10 Condições de Pose, Enquadramento e Oclusão)
+
+Medições executadas localmente via `MediaPipe Holistic` (`model_complexity=1`, 100% offline, CPU x86_64):
+
+| Condição testada | Postura detectada | Enquadramento | Confiança média | Articulações | Malha facial | Mãos | Máscaras geradas | Regiões não identificadas | Tempo (ms) |
+| :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| 1. Frontal em pé | `frente` | `corpo_inteiro` | 0,991 | 19/19 | 478 pts | 2 | 43 | 0 | 441,3 |
+| 2. Três quartos | `tres_quartos` | `corpo_inteiro` | 0,962 | 19/19 | 478 pts | 2 | 43 | 0 | 410,0 |
+| 3. De costas | `costas` | `corpo_inteiro` | 0,971 | 19/19 | 0 pts | 2 | 32 | 10 (faciais) | 346,5 |
+| 4. De perfil | `perfil` | `corpo_inteiro` | 0,941 | 16/19 | 478 pts | 2 | 35 | 4 (lado oculto) | 343,3 |
+| 5. Sentada | `sentada` | `corpo_inteiro` | 0,977 | 19/19 | 478 pts | 2 | 43 | 0 | 310,8 |
+| 6. Braços levantados | `bracos_levantados` | `corpo_inteiro` | 0,991 | 19/19 | 478 pts | 2 | 43 | 0 | 294,5 |
+| 7. Inclinada (25°) | `frente` (`Tronco inclinado 31°`) | `corpo_inteiro` | 0,991 | 19/19 | 478 pts | 2 | 43 | 0 | 284,7 |
+| 8. Corpo inteiro | `frente` | `corpo_inteiro` | 0,991 | 19/19 | 478 pts | 2 | 43 | 0 | 324,3 |
+| 9. Enquadramento parcial (busto) | `tres_quartos` | `enquadramento_parcial` | 0,765 | 13/19 | 478 pts | 0 | 27 | 10 (membros inf.) | 274,1 |
+| 10. Oclusão parcial lateral | `frente` | `corpo_inteiro` | 0,891 | 17/19 | 478 pts | 1 | 37 | 4 (lado oculto) | 293,9 |
+

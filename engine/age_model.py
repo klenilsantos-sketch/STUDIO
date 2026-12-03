@@ -28,11 +28,12 @@
 #   - models/anatomical_definitions.py
 #
 # Bibliotecas utilizadas:
-#   - math, time, typing (biblioteca padrão Python)
-#   - numpy, cv2, PIL (detectadas dinamicamente; possui executor Python puro)
+#   - math, os, time, typing (biblioteca padrão Python)
+#   - numpy, cv2, PIL, scipy (detectadas dinamicamente; possui executor Python puro)
 # ==============================================================================
 
 import math
+import os
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -58,11 +59,19 @@ except ImportError:
     TEM_OPENCV = False
 
 try:
-    from PIL import Image  # type: ignore
+    from PIL import Image, ImageOps  # type: ignore
     TEM_PILLOW = True
 except ImportError:
     Image = None  # type: ignore
+    ImageOps = None  # type: ignore
     TEM_PILLOW = False
+
+try:
+    from scipy import ndimage as scipy_ndimage  # type: ignore
+    TEM_SCIPY = True
+except ImportError:
+    scipy_ndimage = None  # type: ignore
+    TEM_SCIPY = False
 
 
 # ==============================================================================
@@ -95,7 +104,7 @@ REGRAS_MOTOR_CONFIG: Dict[str, Any] = {
     "suavizacao_maxima": 1.0,
 
     # Modos de interpolação suportados pelo motor em CPU.
-    "modos_interpolacao_permitidos": ["bilinear", "bicubica"],
+    "modos_interpolacao_permitidos": ["bilinear", "bicubica", "spline_scipy"],
     "modo_interpolacao_padrao": "bilinear",
 
     # Limites individuais padrão de alteração por grupo anatômico (teto extra).
@@ -312,6 +321,92 @@ RESTRICOES_MOTOR: List[Dict[str, Any]] = [
         "natureza": "Auditoria e confiabilidade",
     },
 ]
+
+
+def abrir_fotografia_pillow(origem: Any) -> Any:
+    """
+    1. O que é essa função: Leitor e normalizador oficial de fotografias usando Pillow (PIL).
+    2. Para que serve: Abrir imagens locais, corrigir orientação EXIF, converter para RGB e preservar qualidade antes do processamento.
+    3. O que ela faz na imagem: Converte modos RGBA/P/L para RGB limpo respeitando rotação da câmera.
+    4. Quando é executada: Ao carregar arquivos locais de foto ou bytes para o motor Python.
+    5. Quais dados recebe: Caminho de arquivo (str), objeto BytesIO/stream ou PIL.Image.
+    6. Quais dados devolve: Objeto PIL.Image em modo RGB pronto para conversão em matriz NumPy.
+    7. Quais bibliotecas utiliza: PIL.Image e PIL.ImageOps.
+    8. Quais outras funções chama: Nenhuma.
+    9. Quais parâmetros controla: Orientação EXIF e espaço de cor RGB de entrada.
+    10. Quais restrições possui: Exige Pillow instalado; não faz downloads nem acessa URLs externas.
+    11. O que pode acontecer se for modificada: Sem exif_transpose, fotos de celular podem abrir giradas em 90 graus.
+    """
+    if not TEM_PILLOW or Image is None:
+        raise RuntimeError("Pillow (PIL) não está instalado neste ambiente para abrir fotografias.")
+    if isinstance(origem, Image.Image):
+        img = origem
+    else:
+        img = Image.open(origem)
+    if ImageOps is not None:
+        img = ImageOps.exif_transpose(img)
+    return img.convert("RGB")
+
+
+def salvar_fotografia_pillow(
+    imagem_saida: Any,
+    caminho_destino: Any,
+    qualidade_jpeg: int = 95,
+    formato: Optional[str] = None,
+) -> Any:
+    """
+    1. O que é essa função: Exportador oficial de resultados finais usando Pillow (PIL) preservando máxima qualidade.
+    2. Para que serve: Salvar a imagem processada em PNG sem perdas ou JPEG de alta qualidade (subsampling=0) em arquivo ou buffer em memória.
+    3. O que ela faz na imagem: Converte matriz NumPy/grade RGB para PIL.Image RGB e grava em disco local ou fluxo BytesIO.
+    4. Quando é executada: Ao salvar o resultado final ou exportar arquivo/DataURL pelo backend Python.
+    5. Quais dados recebe: imagem_saida (PIL.Image, np.ndarray ou grade RGB), caminho_destino (str ou buffer BytesIO), qualidade_jpeg e formato opcional.
+    6. Quais dados devolve: Caminho absoluto do arquivo salvo em disco (ou objeto buffer quando fluxo em memória).
+    7. Quais bibliotecas utiliza: os, PIL.Image e numpy (quando matriz ndarray).
+    8. Quais outras funções chama: Nenhuma.
+    9. Quais parâmetros controla: Compressão PNG ou qualidade JPEG (60..100).
+    10. Quais restrições possui: Cria diretórios pai automaticamente para caminhos em disco; não envia arquivos para rede externa.
+    11. O que pode acontecer se for modificada: Reduzir qualidade_jpeg ou remover subsampling=0 degrada bordas de pele e lábios.
+    """
+    if not TEM_PILLOW or Image is None:
+        raise RuntimeError("Pillow (PIL) não está instalado neste ambiente para salvar fotografias.")
+
+    if isinstance(imagem_saida, Image.Image):
+        img_pil = imagem_saida.convert("RGB")
+    elif TEM_NUMPY and np is not None and hasattr(imagem_saida, "shape"):
+        arr = np.clip(np.rint(imagem_saida), 0, 255).astype(np.uint8)
+        img_pil = Image.fromarray(arr[:, :, :3], mode="RGB")
+    elif isinstance(imagem_saida, list) and len(imagem_saida) > 0:
+        altura = len(imagem_saida)
+        largura = len(imagem_saida[0])
+        img_pil = Image.new("RGB", (largura, altura))
+        achatada = [
+            (
+                max(0, min(255, int(round(px[0])))),
+                max(0, min(255, int(round(px[1])))),
+                max(0, min(255, int(round(px[2])))),
+            )
+            for linha in imagem_saida
+            for px in linha
+        ]
+        img_pil.putdata(achatada)
+    else:
+        raise ValueError("Formato de imagem inválido para salvamento via Pillow.")
+
+    if isinstance(caminho_destino, str):
+        os.makedirs(os.path.dirname(os.path.abspath(caminho_destino)), exist_ok=True)
+        ext = (formato or os.path.splitext(caminho_destino)[1].lstrip(".")).upper()
+        if ext in ("JPG", "JPEG"):
+            img_pil.save(caminho_destino, format="JPEG", quality=max(60, min(100, int(qualidade_jpeg))), subsampling=0)
+        else:
+            img_pil.save(caminho_destino, format="PNG", optimize=True)
+        return os.path.abspath(caminho_destino)
+
+    fmt = (formato or "PNG").upper()
+    if fmt in ("JPG", "JPEG"):
+        img_pil.save(caminho_destino, format="JPEG", quality=max(60, min(100, int(qualidade_jpeg))), subsampling=0)
+    else:
+        img_pil.save(caminho_destino, format="PNG", optimize=True)
+    return caminho_destino
 
 
 def verificar_resolucao_trabalho(imagem_entrada: Any) -> Tuple[Any, int, int, str]:
@@ -719,7 +814,7 @@ class AgeModelExecutor:
         if callback_progresso:
             callback_progresso(60, "Executando remapeamento geométrico local em CPU")
 
-        modos_permitidos = REGRAS_MOTOR_CONFIG.get("modos_interpolacao_permitidos", ["bilinear", "bicubica"])
+        modos_permitidos = REGRAS_MOTOR_CONFIG.get("modos_interpolacao_permitidos", ["bilinear", "bicubica", "spline_scipy"])
         metodo_interp = str(opcoes.get("interpolacao", REGRAS_MOTOR_CONFIG.get("modo_interpolacao_padrao", "bilinear")))
         if metodo_interp not in modos_permitidos:
             avisos.append(f"Modo de interpolação '{metodo_interp}' inválido; ajustado para 'bilinear'.")
@@ -737,13 +832,25 @@ class AgeModelExecutor:
 
             peso_protegido = np.zeros((altura, largura), dtype=np.float32)
             for bloq in mascaras_bloqueadas:
-                bx = float(bloq.get("centro_x", 0.5)) * largura
-                by = float(bloq.get("centro_y", 0.5)) * altura
-                brx = max(8.0, float(bloq.get("raio_x", 0.12)) * largura + float(bloq.get("margem_px", margem_padrao)))
-                bry = max(8.0, float(bloq.get("raio_y", 0.12)) * altura + float(bloq.get("margem_px", margem_padrao)))
-                dist_b = ((grade_x - bx) / brx) ** 2 + ((grade_y - by) / bry) ** 2
-                peso_b = np.clip(1.0 - dist_b, 0.0, 1.0)
-                peso_protegido = np.maximum(peso_protegido, peso_b)
+                tracos_b = bloq.get("tracos") or []
+                if isinstance(tracos_b, list) and len(tracos_b) > 0 and TEM_OPENCV and cv2 is not None:
+                    canvas_b = np.zeros((altura, largura), dtype=np.float32)
+                    escala_c = max(0.05, largura / 540.0)
+                    marg_b = int(max(2.0, float(bloq.get("margem_px", margem_padrao))))
+                    for tr_b in tracos_b:
+                        tx = int(round(float(tr_b.get("x", 0.5)) * largura))
+                        ty = int(round(float(tr_b.get("y", 0.5)) * altura))
+                        rad = max(2, int(round(float(tr_b.get("r", 24.0)) * escala_c + marg_b)))
+                        cv2.circle(canvas_b, (tx, ty), rad, 1.0, -1)
+                    peso_protegido = np.maximum(peso_protegido, canvas_b)
+                else:
+                    bx = float(bloq.get("centro_x", 0.5)) * largura
+                    by = float(bloq.get("centro_y", 0.5)) * altura
+                    brx = max(8.0, float(bloq.get("raio_x", 0.12)) * largura + float(bloq.get("margem_px", margem_padrao)))
+                    bry = max(8.0, float(bloq.get("raio_y", 0.12)) * altura + float(bloq.get("margem_px", margem_padrao)))
+                    dist_b = ((grade_x - bx) / brx) ** 2 + ((grade_y - by) / bry) ** 2
+                    peso_b = np.clip(1.0 - dist_b, 0.0, 1.0)
+                    peso_protegido = np.maximum(peso_protegido, peso_b)
 
             for tr in transformacoes_regionais:
                 rx = tr["raio_x"] + tr["margem_px"]
@@ -762,8 +869,33 @@ class AgeModelExecutor:
                 mapa_src_x += peso_final * (alvo_x - grade_x)
                 mapa_src_y += peso_final * (alvo_y - grade_y)
 
-            if TEM_OPENCV and cv2 is not None:
-                interp_flag = cv2.INTER_CUBIC if metodo_interp == "bicubica" else cv2.INTER_LINEAR
+            # Suavização do campo vetorial de deslocamento via SciPy quando disponível
+            # evitando dobras de malha em fronteiras sobrepostas, sem invadir bloqueios.
+            if TEM_SCIPY and scipy_ndimage is not None and len(transformacoes_regionais) > 1:
+                dx_campo = mapa_src_x - grade_x
+                dy_campo = mapa_src_y - grade_y
+                sigma_campo = max(0.8, min(3.0, min(largura, altura) * 0.004))
+                dx_suave = scipy_ndimage.gaussian_filter(dx_campo, sigma=sigma_campo)
+                dy_suave = scipy_ndimage.gaussian_filter(dy_campo, sigma=sigma_campo)
+                mascara_livre = (peso_protegido < 0.99).astype(np.float32)
+                mapa_src_x = grade_x + dx_suave * mascara_livre
+                mapa_src_y = grade_y + dy_suave * mascara_livre
+                operacoes_executadas.append("Campo de deslocamento suavizado com scipy.ndimage.gaussian_filter")
+
+            if metodo_interp == "spline_scipy" and TEM_SCIPY and scipy_ndimage is not None:
+                canais = [
+                    scipy_ndimage.map_coordinates(
+                        imagem_normalizada[:, :, c].astype(np.float32),
+                        [mapa_src_y, mapa_src_x],
+                        order=3,
+                        mode="nearest",
+                    )
+                    for c in range(3)
+                ]
+                imagem_saida = np.clip(np.rint(np.stack(canais, axis=-1)), 0, 255).astype(np.uint8)
+                operacoes_executadas.append("Remapeamento final executado com scipy.ndimage.map_coordinates (spline cúbica)")
+            elif TEM_OPENCV and cv2 is not None:
+                interp_flag = cv2.INTER_CUBIC if metodo_interp in ("bicubica", "spline_scipy") else cv2.INTER_LINEAR
                 imagem_saida = cv2.remap(
                     imagem_normalizada,
                     mapa_src_x,
@@ -793,6 +925,11 @@ class AgeModelExecutor:
                 )
                 imagem_saida = np.clip(np.rint(interpolado), 0, 255).astype(np.uint8)
                 operacoes_executadas.append("Remapeamento final executado com interpolador bilinear NumPy")
+
+            # Garantia absoluta bit a bit de preservação de áreas bloqueadas com NumPy/OpenCV
+            if np.any(peso_protegido >= 0.99):
+                mascara_bloq_3 = (peso_protegido >= 0.99)[..., None]
+                imagem_saida = np.where(mascara_bloq_3, imagem_normalizada, imagem_saida)
         else:
             imagem_saida: List[List[Tuple[int, int, int]]] = []
             for y in range(altura):

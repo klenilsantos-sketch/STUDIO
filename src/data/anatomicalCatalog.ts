@@ -3,15 +3,39 @@ import type { AnatomicalRegionDef, JointPointState, MaskRegionState } from '../t
 export const SAMPLE_PHOTOS = [
   {
     id: 'frontal',
-    nome: 'Referência Estúdio Frontal',
+    nome: 'Frontal',
     posturaSugerida: 'frente',
     url: '/src/assets/images/sample_frontal_person_1796297154176.jpg',
   },
   {
     id: 'tres_quartos',
-    nome: 'Referência Estúdio Três Quartos',
+    nome: 'Três Quartos',
     posturaSugerida: 'tres_quartos',
     url: '/src/assets/images/sample_three_quarter_person_1796297154850.jpg',
+  },
+  {
+    id: 'costas',
+    nome: 'Costas',
+    posturaSugerida: 'costas',
+    url: '/src/assets/images/pose_costas_referencia_1796307321641.jpg',
+  },
+  {
+    id: 'perfil',
+    nome: 'Perfil',
+    posturaSugerida: 'perfil',
+    url: '/src/assets/images/pose_perfil_referencia_1796307323142.jpg',
+  },
+  {
+    id: 'sentada',
+    nome: 'Sentada',
+    posturaSugerida: 'sentada',
+    url: '/src/assets/images/pose_sentada_referencia_1796307322365.jpg',
+  },
+  {
+    id: 'bracos_levantados',
+    nome: 'Braços Levantados',
+    posturaSugerida: 'bracos_levantados',
+    url: '/src/assets/images/pose_bracos_levantados_1796307328210.jpg',
   },
 ];
 

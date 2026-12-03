@@ -4,8 +4,8 @@
 # Finalidade: Motor de Proporções Corporais expandido do STUDIO ANDROID CPU.
 #             Executa ajustes proporcionais independentes e coerentes em tronco,
 #             ombros, braços, antebraços, mãos, quadris, pelve, coxas, joelhos,
-#             pernas, pés e proporção global, respeitando postura declarada,
-#             articulações ativas e áreas bloqueadas.
+#             pernas, pés e proporção global (OpenCV cv2.remap + SciPy/NumPy),
+#             respeitando postura declarada, articulações ativas e áreas bloqueadas.
 # O que ele controla:
 #   - Interpretação de visibilidade por postura corporal
 #   - Ajuste coordenado de escala X/Y e alongamento proporcional entre juntas
@@ -13,12 +13,33 @@
 #   - Proteção rigorosa de regiões bloqueadas e fora da máscara
 # Quais partes utilizam: engine/age_engine.py, Central de Personalização, Testes.
 # Quais arquivos chama: engine/age_model.py, engine/segmentation.py, models/anatomical_definitions.py.
-# Bibliotecas utilizadas: math, time, typing.
+# Bibliotecas utilizadas: math, time, typing, numpy, opencv (cv2), scipy.
 # ==============================================================================
 
 import math
 import time
 from typing import Any, Dict, List
+
+try:
+    import numpy as np  # type: ignore
+    TEM_NUMPY = True
+except ImportError:
+    np = None  # type: ignore
+    TEM_NUMPY = False
+
+try:
+    import cv2  # type: ignore
+    TEM_OPENCV = True
+except ImportError:
+    cv2 = None  # type: ignore
+    TEM_OPENCV = False
+
+try:
+    from scipy import ndimage as sp_ndimage  # type: ignore
+    TEM_SCIPY = True
+except ImportError:
+    sp_ndimage = None  # type: ignore
+    TEM_SCIPY = False
 
 from engine.age_model import (
     aplicar_restricoes_de_seguranca,
@@ -46,13 +67,13 @@ GRUPOS_CORPORAIS_PROPORCAO = {
 
 
 def executar_motor_proporcoes_corporais(
-    grade: List[List[List[float]]],
+    grade: Any,
     largura: int,
     altura: int,
     mascaras: List[Dict[str, Any]],
     articulacoes: List[Dict[str, Any]],
     parametros_idade: Dict[str, Any],
-    mapa_protecao: List[List[float]],
+    mapa_protecao: Any,
     params_proporcoes: Dict[str, Any],
     intensidade_global: float = 1.0,
     postura: str = "frente",
@@ -60,11 +81,11 @@ def executar_motor_proporcoes_corporais(
     """
     1. O que é essa função: Executor expandido de proporções corporais ancorado nas articulações e máscaras corporais.
     2. Para que serve: Ajustar tronco, ombros, braços, antebraços, mãos, pelve, quadris, coxas, joelhos, pernas e pés conforme idade e parâmetros.
-    3. O que ela faz na imagem: Aplica remapeamento bilinear inverso por região visível, combinando fator do perfil de idade e fator global de proporções.
+    3. O que ela faz na imagem: Aplica remapeamento bilinear inverso por região visível (cv2.remap / SciPy / NumPy), combinando fator do perfil de idade e fator global.
     4. Quando é executada: Etapa 7 e 12 do pipeline integrado dentro de generate_age_image.
     5. Quais dados recebe: grade RGB float, largura, altura, mascaras, articulacoes, parametros_idade, mapa_protecao, params_proporcoes, intensidade_global e postura.
     6. Quais dados devolve: Dicionário com 'grade_saida', 'executado', 'regioes_ajustadas', 'avisos_postura', 'tempo_ms' e 'operacoes'.
-    7. Quais bibliotecas utiliza: math, time, typing, engine.age_model, engine.segmentation, models.anatomical_definitions.
+    7. Quais bibliotecas utiliza: math, time, typing, numpy, opencv, scipy, engine.age_model, engine.segmentation, models.anatomical_definitions.
     8. Quais outras funções chama: validar_e_filtrar_articulacoes, construir_mapa_mascara_unica, aplicar_restricoes_de_seguranca, calcular_peso_protecao_pixel.
     9. Quais parâmetros controla: fator_tronco, fator_ombros, fator_membros, fator_quadris e respeito estrito à postura declarada.
     10. Quais restrições possui: Regiões não visíveis na postura informada geram aviso técnico e não são presumidas como visíveis automaticamente sem máscara pintada.
@@ -96,8 +117,6 @@ def executar_motor_proporcoes_corporais(
         if grupo not in GRUPOS_CORPORAIS_PROPORCAO and rid != "mascara_corporal":
             continue
 
-        # Validação honesta de postura: se a região tem lista de visibilidade e não inclui a postura atual,
-        # registra aviso de postura sem inventar geometria oculta caso o usuário não tenha pintado traços manuais.
         tracos = masc.get("tracos") or []
         if definicao and definicao.visivel_em_posturas and postura not in definicao.visivel_em_posturas:
             if not tracos:
@@ -156,7 +175,7 @@ def executar_motor_proporcoes_corporais(
                 "desloc_y": dy_seg * altura,
                 "tolerancia": float(masc.get("tolerancia", 0.05)),
                 "suavizacao": float(masc.get("suavizacao_borda", 0.6)),
-                "mapa": construir_mapa_mascara_unica(masc, largura, altura),
+                "mapa": construir_mapa_mascara_unica(masc, largura, altura, retornar_numpy=TEM_NUMPY),
             }
         )
         regioes_ajustadas.append(
@@ -177,6 +196,84 @@ def executar_motor_proporcoes_corporais(
             "avisos_postura": avisos,
             "tempo_ms": round((time.perf_counter() - inicio) * 1000.0, 2),
             "operacoes": ["Motor de proporções corporais: nenhum delta corporal ativo a aplicar."],
+        }
+
+    if TEM_NUMPY and np is not None:
+        arr = np.asarray(grade, dtype=np.float32)
+        m_prot = np.asarray(mapa_protecao, dtype=np.float32)
+        grid_y, grid_x = np.meshgrid(
+            np.arange(altura, dtype=np.float32),
+            np.arange(largura, dtype=np.float32),
+            indexing="ij",
+        )
+        desloc_x = np.zeros((altura, largura), dtype=np.float32)
+        desloc_y = np.zeros((altura, largura), dtype=np.float32)
+        peso_soma = np.zeros((altura, largura), dtype=np.float32)
+
+        desbloq = m_prot < 0.99
+        for tr in transformacoes:
+            raw = np.asarray(tr["mapa"], dtype=np.float32)
+            tol = tr["tolerancia"]
+            suav = tr["suavizacao"]
+            norm = np.clip((raw - tol) / max(1e-5, 1.0 - tol), 0.0, 1.0)
+            herm = norm * norm * (3.0 - 2.0 * norm)
+            curva = (1.0 - suav) * norm + suav * herm
+            peso = np.where((raw > tol) & desbloq, curva * (1.0 - m_prot), 0.0).astype(np.float32)
+            alvo_x = tr["cx"] + (grid_x - tr["cx"]) / tr["escala_x"]
+            alvo_y = tr["cy"] + (grid_y - tr["cy"] - tr["desloc_y"]) / tr["escala_y"]
+            desloc_x += peso * (alvo_x - grid_x)
+            desloc_y += peso * (alvo_y - grid_y)
+            peso_soma += peso
+
+        if TEM_SCIPY and sp_ndimage is not None and len(transformacoes) > 1:
+            desloc_x = sp_ndimage.gaussian_filter(desloc_x, sigma=0.75) * np.where(desbloq, 1.0, 0.0)
+            desloc_y = sp_ndimage.gaussian_filter(desloc_y, sigma=0.75) * np.where(desbloq, 1.0, 0.0)
+
+        mover = (peso_soma > 0.002) & desbloq
+        pixels_movidos = int(np.sum(mover))
+        map_x = np.clip(grid_x + desloc_x, 0.0, float(largura - 1)).astype(np.float32)
+        map_y = np.clip(grid_y + desloc_y, 0.0, float(altura - 1)).astype(np.float32)
+
+        if TEM_OPENCV and cv2 is not None:
+            remapeada = cv2.remap(arr, map_x, map_y, interpolation=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+        elif TEM_SCIPY and sp_ndimage is not None:
+            remapeada = np.stack(
+                [sp_ndimage.map_coordinates(arr[:, :, c], [map_y, map_x], order=1, mode="nearest") for c in range(3)],
+                axis=2,
+            ).astype(np.float32)
+        else:
+            x0 = np.floor(map_x).astype(np.int32)
+            y0 = np.floor(map_y).astype(np.int32)
+            x1 = np.minimum(largura - 1, x0 + 1)
+            y1 = np.minimum(altura - 1, y0 + 1)
+            fx = (map_x - x0)[:, :, None]
+            fy = (map_y - y0)[:, :, None]
+            remapeada = (
+                (1 - fx) * (1 - fy) * arr[y0, x0]
+                + fx * (1 - fy) * arr[y0, x1]
+                + (1 - fx) * fy * arr[y1, x0]
+                + fx * fy * arr[y1, x1]
+            ).astype(np.float32)
+
+        saida_np = np.where(mover[:, :, None], np.clip(remapeada, 0.0, 255.0), arr).astype(np.float32)
+        saida_np = np.where(m_prot[:, :, None] >= 0.99, arr, saida_np).astype(np.float32)
+        grade_saida: Any = saida_np if isinstance(grade, np.ndarray) else saida_np.tolist()
+        if isinstance(grade, list):
+            for y in range(altura):
+                for x in range(largura):
+                    if float(m_prot[y, x]) >= 0.99:
+                        grade_saida[y][x] = grade[y][x]
+
+        operacoes.append(
+            f"Ajuste proporcional corporal coordenado em {len(transformacoes)} região(ões) ({pixels_movidos} px)"
+        )
+        return {
+            "grade_saida": grade_saida,
+            "executado": pixels_movidos > 0,
+            "regioes_ajustadas": regioes_ajustadas,
+            "avisos_postura": avisos,
+            "tempo_ms": round((time.perf_counter() - inicio) * 1000.0, 2),
+            "operacoes": operacoes,
         }
 
     saida = [[[px[0], px[1], px[2]] for px in linha] for linha in grade]

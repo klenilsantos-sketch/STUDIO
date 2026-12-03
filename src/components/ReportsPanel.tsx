@@ -203,6 +203,31 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({
                   {technicalReport.articulacoes_utilizadas.length} ponto(s)
                 </span>
               </div>
+              {technicalReport.mediapipe_resumo && (
+                <div className="space-y-1">
+                  <div>
+                    <span className="font-medium text-neutral-800 dark:text-slate-200">Visão local MediaPipe: </span>
+                    <span className="font-mono text-neutral-600 dark:text-slate-400">
+                      {technicalReport.mediapipe_resumo.detectado
+                        ? `Pessoas=${technicalReport.mediapipe_resumo.pessoas_detectadas_count ?? 1}, Método=${technicalReport.mediapipe_resumo.metodo_principal || 'holistic'}, Confiança=${Math.round((technicalReport.mediapipe_resumo.confianca_media || 0) * 100)}%, Articulações=${technicalReport.mediapipe_resumo.articulacoes_identificadas_count ?? '—'}/19, FaceMesh=${technicalReport.mediapipe_resumo.face_landmarks_count} pts, Mãos=${technicalReport.mediapipe_resumo.maos_detectadas}, Postura=${technicalReport.mediapipe_resumo.subpostura_detalhada || technicalReport.mediapipe_resumo.postura_sugerida || '—'}, Enquadramento=${technicalReport.mediapipe_resumo.enquadramento || '—'} (${technicalReport.mediapipe_resumo.tempo_ms} ms)`
+                        : `Sem detecção ativa (${technicalReport.mediapipe_resumo.tempo_ms} ms)`}
+                    </span>
+                  </div>
+                  {technicalReport.mediapipe_resumo.modelos_utilizados &&
+                    technicalReport.mediapipe_resumo.modelos_utilizados.length > 0 && (
+                      <div className="text-[11px] text-neutral-600 dark:text-slate-400 font-mono">
+                        Modelos locais .tflite: {technicalReport.mediapipe_resumo.modelos_utilizados.join(', ')}
+                      </div>
+                    )}
+                  {technicalReport.mediapipe_resumo.regioes_ignoradas_por_ausencia &&
+                    technicalReport.mediapipe_resumo.regioes_ignoradas_por_ausencia.length > 0 && (
+                      <div className="text-[11px] text-amber-700 dark:text-amber-300 font-mono">
+                        Regiões ignoradas por ausência de pontos obrigatórios:{' '}
+                        {technicalReport.mediapipe_resumo.regioes_ignoradas_por_ausencia.join(', ')}
+                      </div>
+                    )}
+                </div>
+              )}
             </div>
 
             {technicalReport.avaliacao_qualidade && (
@@ -229,6 +254,11 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({
                   <div>
                     Iluminação: {technicalReport.avaliacao_qualidade.consistencia_iluminacao}
                   </div>
+                  {technicalReport.avaliacao_qualidade.ssim_estrutural != null && (
+                    <div>
+                      SSIM (skimage): {technicalReport.avaliacao_qualidade.ssim_estrutural}
+                    </div>
+                  )}
                   <div>
                     Bloq. alterados: {technicalReport.avaliacao_qualidade.pixels_bloqueados_alterados} px
                   </div>

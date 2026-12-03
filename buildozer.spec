@@ -37,12 +37,13 @@ version = 2.0.0
 android.entrypoint = org.kivy.android.PythonActivity
 
 # Bibliotecas compiladas diretamente dentro do APK para funcionar 100% offline.
-# Observação técnica real para Android:
-# - pillow, numpy e opencv possuem receitas no python-for-android (compilação C/NDK).
-# - Modelos generativos pesados (PyTorch, Diffusers, SDXL) NÃO são compatíveis com APK CPU móvel
-#   por exigirem gigabytes de RAM/VRAM e ultrapassarem os limites de APK e bateria.
-# - Caso queira inferência neural leve no futuro, adicione receita arm64-v8a de onnxruntime ou tflite_runtime
-#   e reduza android.archs para arm64-v8a para manter tamanho de APK viável.
+# Observação técnica REAL para Android (Buildozer / python-for-android):
+# - pillow, numpy e opencv possuem receitas oficiais no python-for-android (compilação C/NDK ARM64/ARMv7).
+# - scipy e scikit-image NÃO possuem receitas plug-and-play no p4a padrão (dependem de toolchain Fortran);
+#   por isso todos os módulos em engine/*.py mantêm fallback automático em NumPy/OpenCV no APK mínimo.
+# - mediapipe (wheel PyPI desktop) NÃO compila diretamente no python-for-android; no APK Android utiliza-se
+#   tflite_runtime com os arquivos .tflite em models/local_ai/ ou MediaPipe Android AAR via pyjnius.
+# - Modelos generativos pesados (PyTorch, Diffusers, SDXL) NÃO são compatíveis com APK CPU móvel.
 requirements = python3,kivy==2.3.0,pillow,numpy,opencv
 
 # Orientação automática (sensor): permite retrato e paisagem preservando o estado

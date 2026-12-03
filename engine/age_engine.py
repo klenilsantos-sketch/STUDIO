@@ -51,27 +51,32 @@ from engine.local_ai_bridge import (
 )
 from engine.quality_evaluator import avaliar_qualidade_transformacao
 from engine.segmentation import (
+    TEM_OPENCV as _SEG_CV2,
+    TEM_SKIMAGE,
     construir_mapa_peso_mascaras,
     converter_grade_float_para_saida,
+    converter_imagem_para_array_float,
     converter_imagem_para_grade_float,
     detectar_regioes_capilares,
     segmentar_subregioes_faciais,
 )
-from engine.skin_reconstruction import executar_reconstrucao_pele
+from engine.skin_reconstruction import TEM_SCIPY, executar_reconstrucao_pele
+from engine.vision_mediapipe import TEM_MEDIAPIPE, detectar_anatomia_local
 from models.age_profiles_generator import calcular_perfil_padrao_idade
+from models.anatomical_definitions import ARTICULACOES_ANATOMICAS, MAPA_REGIOES_POR_ID
 
 
 def _coletar_versoes_bibliotecas() -> Dict[str, str]:
     """
-    1. O que é essa função: Coletor das versões reais das bibliotecas de imagem no dispositivo.
-    2. Para que serve: Registrar com fidelidade no relatório técnico quais bibliotecas estão ativas.
+    1. O que é essa função: Coletor das versões reais das bibliotecas de imagem e visão computacional no dispositivo.
+    2. Para que serve: Registrar com fidelidade no relatório técnico quais das 6 bibliotecas locais (Pillow, NumPy, OpenCV, SciPy, scikit-image, MediaPipe) estão ativas.
     3. O que ela faz na imagem: Não altera pixels; apenas consulta o ambiente Python em execução.
     4. Quando é executada: Ao final de generate_age_image após concluir o processamento completo.
     5. Quais dados recebe: Nenhum argumento.
     6. Quais dados devolve: Dicionário {nome_biblioteca: versao_instalada_ou_nao_instalada}.
-    7. Quais bibliotecas utiliza: sys e opcionalmente PIL, numpy, cv2 e onnxruntime.
+    7. Quais bibliotecas utiliza: sys e opcionalmente PIL, numpy, cv2, scipy, skimage e mediapipe.
     8. Quais outras funções chama: Nenhuma.
-    9. Quais parâmetros controla: Flags TEM_PILLOW, TEM_NUMPY e TEM_OPENCV de engine/age_model.py.
+    9. Quais parâmetros controla: Flags TEM_PILLOW, TEM_NUMPY, TEM_OPENCV, TEM_SCIPY, TEM_SKIMAGE e TEM_MEDIAPIPE.
     10. Quais restrições possui: Nunca simula versões nem instala pacotes durante o processamento offline.
     11. O que pode acontecer se for modificada: Pode ocultar incompatibilidades de bibliotecas no Android.
     """
@@ -88,11 +93,29 @@ def _coletar_versoes_bibliotecas() -> Dict[str, str]:
     else:
         versoes["numpy"] = "nao_instalada"
 
-    if TEM_OPENCV:
+    if TEM_OPENCV or _SEG_CV2:
         import cv2  # type: ignore
         versoes["opencv"] = getattr(cv2, "__version__", "desconhecida")
     else:
         versoes["opencv"] = "nao_instalada"
+
+    if TEM_SCIPY:
+        import scipy  # type: ignore
+        versoes["scipy"] = getattr(scipy, "__version__", "desconhecida")
+    else:
+        versoes["scipy"] = "nao_instalada"
+
+    if TEM_SKIMAGE:
+        import skimage  # type: ignore
+        versoes["skimage"] = getattr(skimage, "__version__", "desconhecida")
+    else:
+        versoes["skimage"] = "nao_instalada"
+
+    if TEM_MEDIAPIPE:
+        import mediapipe  # type: ignore
+        versoes["mediapipe"] = getattr(mediapipe, "__version__", "desconhecida")
+    else:
+        versoes["mediapipe"] = "nao_instalada"
 
     return versoes
 
@@ -304,6 +327,124 @@ def _calcular_perfil_relativo_idade(
     return combinado
 
 
+def _construir_mascaras_e_articulacoes_mediapipe(
+    analise_mediapipe: Optional[Dict[str, Any]],
+    mascaras_existentes: List[Dict[str, Any]],
+    joints_existentes: List[Dict[str, Any]],
+    forcar_auto_mascaras: bool = False,
+) -> tuple[List[Dict[str, Any]], List[Dict[str, Any]], bool, bool]:
+    """
+    1. O que é essa função: Conversor automático dos resultados do MediaPipe em máscaras e articulações prontas para o motor de edição.
+    2. Para que serve: Permitir que generate_age_image opere automaticamente com masks=[] ou joints=[] sem exigir desenho manual prévio.
+    3. O que ela faz na imagem: Não toca nos pixels; monta dicionários padronizados de máscaras e pontos preservando áreas bloqueadas/manuais.
+    4. Quando é executada: Logo após detectar_anatomia_local dentro de generate_age_image.
+    5. Quais dados recebe: analise_mediapipe, mascaras_existentes, joints_existentes e forcar_auto_mascaras.
+    6. Quais dados devolve: (mascaras_resultantes, joints_resultantes, usou_auto_mascaras, usou_auto_joints).
+    7. Quais bibliotecas utiliza: MAPA_REGIOES_POR_ID e ARTICULACOES_ANATOMICAS.
+    8. Quais outras funções chama: Nenhuma.
+    9. Quais parâmetros controla: Ativação automática por região detectada, origem e exclusão de pontos ausentes.
+    10. Quais restrições possui: Nunca sobrescreve máscaras bloqueadas (bloqueada=True) nem máscaras já pintadas manualmente.
+    11. O que pode acontecer se for modificada: Se sobrescrever bloqueios ou ativar regiões ausentes, quebra a invariância de áreas protegidas.
+    """
+    if not analise_mediapipe or not analise_mediapipe.get("detectado"):
+        return mascaras_existentes, joints_existentes, False, False
+
+    tem_masc_editavel = any(m.get("ativa", False) and not m.get("bloqueada", False) for m in mascaras_existentes)
+    usou_auto_mascaras = False
+    mascaras_saida = [dict(m) for m in mascaras_existentes]
+
+    if not tem_masc_editavel or forcar_auto_mascaras:
+        sug_map = analise_mediapipe.get("mascaras_sugeridas") or {}
+        if isinstance(sug_map, dict) and sug_map:
+            por_id: Dict[str, Dict[str, Any]] = {
+                str(m.get("id_regiao", "")): dict(m)
+                for m in mascaras_saida
+                if m.get("id_regiao")
+            }
+            tem_especificas = any(k != "mascara_corporal" for k in sug_map.keys())
+            for rid, box in sug_map.items():
+                if not isinstance(box, dict):
+                    continue
+                existente = por_id.get(rid)
+                if existente and (existente.get("bloqueada", False) or str(existente.get("origem", "")).lower() == "manual"):
+                    continue
+                if rid == "mascara_corporal" and tem_especificas:
+                    continue
+                definicao = MAPA_REGIOES_POR_ID.get(rid)
+                camada = definicao.camada if definicao else "esqueleto"
+                grupo = definicao.grupo_parametro if definicao else "tronco"
+                por_id[rid] = {
+                    "id_regiao": rid,
+                    "nome_exibicao": definicao.nome_exibicao if definicao else rid,
+                    "camada": camada,
+                    "lado": definicao.lado if definicao else "centro",
+                    "grupo_parametro": grupo,
+                    "ativa": True,
+                    "bloqueada": False,
+                    "visivel": True,
+                    "origem": str(box.get("origem", "mediapipe_holistic")),
+                    "status": str(box.get("status", "identificada")),
+                    "confianca": float(box.get("confianca", 0.85)),
+                    "centro_x": float(box.get("centro_x", 0.5)),
+                    "centro_y": float(box.get("centro_y", 0.5)),
+                    "raio_x": float(box.get("raio_x", 0.12)),
+                    "raio_y": float(box.get("raio_y", 0.12)),
+                    "tracos": list(box.get("tracos") or []),
+                    "margem_px": 8,
+                    "margem_proporcional": 0.02,
+                    "suavizacao_borda": 0.65,
+                    "tolerancia": 0.05,
+                    "area_protecao": 0.25,
+                    "intensidade": 1.0,
+                    "limite_deformacao": 0.25,
+                }
+                usou_auto_mascaras = True
+            mascaras_saida = list(por_id.values())
+
+    usou_auto_joints = False
+    joints_saida = [dict(j) for j in joints_existentes if isinstance(j, dict)]
+    if not joints_saida:
+        sug_j = analise_mediapipe.get("articulacoes_sugeridas") or {}
+        if isinstance(sug_j, dict) and sug_j:
+            for art in ARTICULACOES_ANATOMICAS:
+                encontrado = sug_j.get(art.id_ponto)
+                if isinstance(encontrado, dict):
+                    joints_saida.append(
+                        {
+                            "id_ponto": art.id_ponto,
+                            "nome_exibicao": art.nome_exibicao,
+                            "lado": art.lado,
+                            "regiao_associada": art.regiao_associada,
+                            "x": float(encontrado.get("x", art.guia_x_frontal)),
+                            "y": float(encontrado.get("y", art.guia_y_frontal)),
+                            "precisao": 1.0,
+                            "bloqueado": False,
+                            "excluido": False,
+                            "confianca": float(encontrado.get("confianca", 0.85)),
+                            "identificado": True,
+                        }
+                    )
+                else:
+                    joints_saida.append(
+                        {
+                            "id_ponto": art.id_ponto,
+                            "nome_exibicao": art.nome_exibicao,
+                            "lado": art.lado,
+                            "regiao_associada": art.regiao_associada,
+                            "x": art.guia_x_frontal,
+                            "y": art.guia_y_frontal,
+                            "precisao": 1.0,
+                            "bloqueado": False,
+                            "excluido": True,
+                            "confianca": 0.0,
+                            "identificado": False,
+                        }
+                    )
+            usou_auto_joints = True
+
+    return mascaras_saida, joints_saida, usou_auto_mascaras, usou_auto_joints
+
+
 def generate_age_image(
     photo: Any,
     source_age: Optional[int],
@@ -399,6 +540,106 @@ def generate_age_image(
             opcoes_executor["intensidade_global"] = 0.0
         intensidade_efetiva = float(opcoes_executor.get("intensidade_global", 1.0))
 
+        mascaras_originais_lista = [dict(m) for m in (masks or []) if isinstance(m, dict)]
+        joints_originais_lista = [dict(j) for j in (joints or []) if isinstance(j, dict)]
+
+        # Detecção anatômica local offline (MediaPipe Holistic) antes das transformações
+        analise_mediapipe: Optional[Dict[str, Any]] = None
+        w_ent, h_ent = (photo.size if (hasattr(photo, "size") and hasattr(photo, "mode")) else (
+            (int(photo.shape[1]), int(photo.shape[0])) if hasattr(photo, "shape") else (
+                (len(photo[0]), len(photo)) if isinstance(photo, list) and photo else (0, 0)
+            )
+        ))
+        deve_rodar_mp_inicio = bool(opcoes.get("detectar_mediapipe", False)) or (
+            opcoes.get("detectar_mediapipe") is not False
+            and min(w_ent, h_ent) >= 120
+            and TEM_MEDIAPIPE
+            and cfg_motores["segmentacao"]["habilitado"]
+        )
+        if deve_rodar_mp_inicio and TEM_MEDIAPIPE:
+            arquivo_atual = "engine/vision_mediapipe.py"
+            funcao_atual = "detectar_anatomia_local"
+            analise_mediapipe = detectar_anatomia_local(photo, incluir_segmentacao_corporal=True)
+            arquivos_executados.append("engine/vision_mediapipe.py")
+            funcoes_executadas.append("detectar_anatomia_local")
+            if analise_mediapipe.get("detectado"):
+                sequencia_processamento.append(
+                    f"Etapa 3: MediaPipe Holistic offline ({analise_mediapipe.get('enquadramento')}) "
+                    f"detectou {analise_mediapipe.get('pessoas_detectadas_count', 1)} pessoa(s), "
+                    f"{len(analise_mediapipe.get('articulacoes_sugeridas', {}))}/19 articulações, "
+                    f"FaceMesh={analise_mediapipe.get('face_landmarks_count', 0)} pts, "
+                    f"Mãos={analise_mediapipe.get('maos_detectadas', 0)}, postura={analise_mediapipe.get('subpostura_detalhada', analise_mediapipe.get('postura_sugerida'))}"
+                )
+
+        # Alimentação automática do motor quando nenhuma máscara/articulação manual foi enviada
+        mascaras_originais_lista, joints_efetivos, usou_auto_mascaras, usou_auto_joints = _construir_mascaras_e_articulacoes_mediapipe(
+            analise_mediapipe,
+            mascaras_originais_lista,
+            joints_originais_lista,
+            forcar_auto_mascaras=bool(opcoes.get("auto_mascaras_mediapipe", False)),
+        )
+        funcoes_executadas.append("_construir_mascaras_e_articulacoes_mediapipe")
+        if usou_auto_mascaras or usou_auto_joints:
+            sequencia_processamento.append(
+                f"Etapa 4: Alimentação automática do motor via MediaPipe "
+                f"(auto_mascaras={usou_auto_mascaras}, auto_articulacoes={usou_auto_joints}, total_mascaras={len(mascaras_originais_lista)})"
+            )
+            if analise_mediapipe and analise_mediapipe.get("postura_sugerida") and "postura" not in opcoes:
+                postura = str(analise_mediapipe.get("postura_sugerida"))
+
+        # Guarda de segurança: não executar transformações dependentes de pontos obrigatórios ausentes
+        regioes_ausentes_mp = {
+            str(r.get("id_regiao")): str(r.get("motivo", "Região não identificada automaticamente."))
+            for r in (analise_mediapipe.get("regioes_nao_identificadas", []) if analise_mediapipe else [])
+            if isinstance(r, dict) and r.get("id_regiao")
+        }
+        regioes_bloqueadas_por_ausencia: List[str] = []
+        mascaras_para_execucao: List[Dict[str, Any]] = []
+        avisos_ausencia: List[str] = []
+        for m in mascaras_originais_lista:
+            m_copia = dict(m)
+            rid = str(m_copia.get("id_regiao", ""))
+            eh_manual = str(m_copia.get("origem", "")).lower() == "manual"
+            if (
+                analise_mediapipe is not None
+                and analise_mediapipe.get("detectado")
+                and m_copia.get("ativa", False)
+                and not m_copia.get("bloqueada", False)
+                and not eh_manual
+                and not opcoes.get("forcar_regioes_ausentes", False)
+                and rid in regioes_ausentes_mp
+            ):
+                m_copia["ativa"] = False
+                regioes_bloqueadas_por_ausencia.append(rid)
+                motivo_aus = regioes_ausentes_mp[rid]
+                msg_aus = f"Transformação ignorada em '{rid}' por ausência de pontos anatômicos obrigatórios: {motivo_aus}"
+                if msg_aus not in limitacoes_informacao:
+                    limitacoes_informacao.append(msg_aus)
+                if msg_aus not in avisos_ausencia:
+                    avisos_ausencia.append(msg_aus)
+            mascaras_para_execucao.append(m_copia)
+
+        if (
+            postura == "costas"
+            or (
+                analise_mediapipe is not None
+                and analise_mediapipe.get("detectado")
+                and analise_mediapipe.get("postura_sugerida") == "costas"
+                and not any(str(m.get("origem", "")).lower() == "manual" and m.get("camada") == "facial" for m in mascaras_originais_lista)
+            )
+        ):
+            for m_copia in mascaras_para_execucao:
+                if m_copia.get("ativa", False) and not m_copia.get("bloqueada", False) and (
+                    m_copia.get("camada") == "facial" or m_copia.get("id_regiao") == "rosto"
+                ):
+                    m_copia["ativa"] = False
+                    rid = str(m_copia.get("id_regiao", ""))
+                    if rid not in regioes_bloqueadas_por_ausencia:
+                        regioes_bloqueadas_por_ausencia.append(rid)
+                        msg_costas = f"Região facial '{rid}' ignorada automaticamente porque a pessoa está de costas."
+                        limitacoes_informacao.append(msg_costas)
+                        avisos_ausencia.append(msg_costas)
+
         # ETAPA 7 (núcleo geométrico base): engine/age_model.py
         etapa_atual = "7_ajustes_geometricos_base"
         arquivo_atual = "engine/age_model.py"
@@ -409,8 +650,8 @@ def generate_age_image(
         resultado_execucao = executor.executar_transformacao_geometrica(
             imagem_entrada=photo,
             parametros_idade=perfil_execucao,
-            mascaras=masks or [],
-            articulacoes=joints or [],
+            mascaras=mascaras_para_execucao,
+            articulacoes=joints_efetivos,
             opcoes=opcoes_executor,
             callback_progresso=callback_progresso,
         )
@@ -420,28 +661,48 @@ def generate_age_image(
 
         imagem_trabalho = resultado_execucao["imagem_saida"]
         operacoes_avancadas: List[str] = list(resultado_execucao["operacoes_executadas"])
-        avisos_gerais: List[str] = list(resultado_execucao["avisos_restricoes"])
+        avisos_gerais: List[str] = list(resultado_execucao["avisos_restricoes"]) + avisos_ausencia
         redimensionamentos = list(resultado_execucao["redimensionamentos"])
 
         # Executar camadas avançadas em CPU quando há máscaras ativas e intensidade > 0
-        mascaras_lista = [m for m in (masks or []) if isinstance(m, dict)]
+        mascaras_lista = mascaras_para_execucao
         tem_mascara_editavel = any(m.get("ativa", False) and not m.get("bloqueada", False) for m in mascaras_lista)
         avaliacao_qualidade: Optional[Dict[str, Any]] = None
 
         if tem_mascara_editavel and intensidade_efetiva > 0.0:
             etapa_atual = "3_4_5_segmentacao_e_mapas"
             arquivo_atual = "engine/segmentation.py"
-            grade_float, largura, altura = converter_imagem_para_grade_float(imagem_trabalho)
-            grade_original_ref, _, _ = converter_imagem_para_grade_float(photo)
-            mapa_editavel_geral, mapa_protecao = construir_mapa_peso_mascaras(mascaras_lista, largura, altura)
+            if TEM_NUMPY:
+                import numpy as _np  # type: ignore
+
+                grade_float, largura, altura = converter_imagem_para_array_float(imagem_trabalho)
+                grade_original_ref, _, _ = converter_imagem_para_array_float(photo)
+                mapa_editavel_geral, mapa_protecao = construir_mapa_peso_mascaras(
+                    mascaras_lista, largura, altura, retornar_numpy=True
+                )
+            else:
+                _np = None  # type: ignore
+                grade_float, largura, altura = converter_imagem_para_grade_float(imagem_trabalho)
+                grade_original_ref, _, _ = converter_imagem_para_grade_float(photo)
+                mapa_editavel_geral, mapa_protecao = construir_mapa_peso_mascaras(mascaras_lista, largura, altura)
             arquivos_executados.append("engine/segmentation.py")
 
             seg_facial: Dict[str, Any] = {"tem_regiao_facial": False}
             seg_cabelo: Dict[str, Any] = {"tem_cabelo": False}
             if cfg_motores["segmentacao"]["habilitado"]:
+                arquivo_atual = "engine/segmentation.py"
                 funcao_atual = "segmentar_subregioes_faciais"
-                seg_facial = segmentar_subregioes_faciais(mascaras_lista, joints or [], largura, altura)
-                seg_cabelo = detectar_regioes_capilares(grade_float, largura, altura, mascaras_lista)
+                seg_facial = segmentar_subregioes_faciais(
+                    mascaras_lista,
+                    joints_efetivos,
+                    largura,
+                    altura,
+                    retornar_numpy=TEM_NUMPY,
+                    pontos_mediapipe=analise_mediapipe,
+                )
+                seg_cabelo = detectar_regioes_capilares(
+                    grade_float, largura, altura, mascaras_lista, retornar_numpy=TEM_NUMPY
+                )
                 funcoes_executadas.extend(["segmentar_subregioes_faciais", "detectar_regioes_capilares"])
                 motores_executados.append("segmentacao")
                 sequencia_processamento.append(
@@ -489,14 +750,19 @@ def generate_age_image(
                 if seg_facial.get("tem_regiao_facial"):
                     mapa_f = seg_facial["mapa_facial"]
                     mapa_cab_bloq = seg_cabelo.get("mapa_cabelo") if seg_cabelo.get("tem_cabelo") else None
-                    mapa_pele_alvo = [
-                        [
-                            max(mapa_f[yy][xx], mapa_editavel_geral[yy][xx] * 0.88)
-                            * (1.0 - (mapa_cab_bloq[yy][xx] if mapa_cab_bloq else 0.0))
-                            for xx in range(largura)
+                    if TEM_NUMPY and _np is not None:
+                        mapa_pele_alvo = _np.maximum(mapa_f, mapa_editavel_geral * 0.88)
+                        if mapa_cab_bloq is not None:
+                            mapa_pele_alvo = mapa_pele_alvo * (1.0 - mapa_cab_bloq)
+                    else:
+                        mapa_pele_alvo = [
+                            [
+                                max(mapa_f[yy][xx], mapa_editavel_geral[yy][xx] * 0.88)
+                                * (1.0 - (mapa_cab_bloq[yy][xx] if mapa_cab_bloq else 0.0))
+                                for xx in range(largura)
+                            ]
+                            for yy in range(altura)
                         ]
-                        for yy in range(altura)
-                    ]
                 else:
                     mapa_pele_alvo = mapa_editavel_geral
 
@@ -568,7 +834,7 @@ def generate_age_image(
                         largura,
                         altura,
                         mascaras_lista,
-                        joints or [],
+                        joints_efetivos,
                         perfil_execucao,
                         mapa_protecao,
                         params_prop,
@@ -599,14 +865,18 @@ def generate_age_image(
 
             # ETAPA 13 e 14: Composição final, correção de transições, proteção estrita e auditoria de qualidade
             etapa_atual = "13_14_composicao_e_protecao"
-            for y in range(altura):
-                for x in range(largura):
-                    if mapa_protecao[y][x] >= 0.99 or mapa_editavel_geral[y][x] <= 0.001:
-                        grade_float[y][x] = [
-                            grade_original_ref[y][x][0],
-                            grade_original_ref[y][x][1],
-                            grade_original_ref[y][x][2],
-                        ]
+            if TEM_NUMPY and _np is not None:
+                bloq_ou_fora = (mapa_protecao >= 0.99) | (mapa_editavel_geral <= 0.001)
+                grade_float = _np.where(bloq_ou_fora[:, :, None], grade_original_ref, grade_float).astype(_np.float32)
+            else:
+                for y in range(altura):
+                    for x in range(largura):
+                        if mapa_protecao[y][x] >= 0.99 or mapa_editavel_geral[y][x] <= 0.001:
+                            grade_float[y][x] = [
+                                grade_original_ref[y][x][0],
+                                grade_original_ref[y][x][1],
+                                grade_original_ref[y][x][2],
+                            ]
 
             arquivo_atual = "engine/quality_evaluator.py"
             funcao_atual = "avaliar_qualidade_transformacao"
@@ -631,9 +901,16 @@ def generate_age_image(
             sequencia_processamento.append("Etapas 13-14: Composição final, proteção estrita e avaliação automática de qualidade")
 
         if avaliacao_qualidade is None:
-            grade_orig_fb, largura_fb, altura_fb = converter_imagem_para_grade_float(photo)
-            grade_fin_fb, _, _ = converter_imagem_para_grade_float(imagem_trabalho)
-            mapa_ed_fb, mapa_pr_fb = construir_mapa_peso_mascaras(mascaras_lista, largura_fb, altura_fb)
+            if TEM_NUMPY:
+                grade_orig_fb, largura_fb, altura_fb = converter_imagem_para_array_float(photo)
+                grade_fin_fb, _, _ = converter_imagem_para_array_float(imagem_trabalho)
+                mapa_ed_fb, mapa_pr_fb = construir_mapa_peso_mascaras(
+                    mascaras_lista, largura_fb, altura_fb, retornar_numpy=True
+                )
+            else:
+                grade_orig_fb, largura_fb, altura_fb = converter_imagem_para_grade_float(photo)
+                grade_fin_fb, _, _ = converter_imagem_para_grade_float(imagem_trabalho)
+                mapa_ed_fb, mapa_pr_fb = construir_mapa_peso_mascaras(mascaras_lista, largura_fb, altura_fb)
             _, pico_bytes_fb = tracemalloc.get_traced_memory()
             avaliacao_qualidade = avaliar_qualidade_transformacao(
                 grade_original=grade_orig_fb,
@@ -671,7 +948,7 @@ def generate_age_image(
             "funcoes_executadas": funcoes_executadas,
             "motores_executados": motores_executados,
             "mascaras_utilizadas": [m.get("id_regiao") for m in mascaras_lista if m.get("ativa", True)],
-            "articulacoes_utilizadas": [j.get("id_ponto") for j in (joints or []) if not j.get("excluido", False)],
+            "articulacoes_utilizadas": [j.get("id_ponto") for j in joints_efetivos if not j.get("excluido", False)],
             "idade_referencia": source_age,
             "idade_selecionada": target_age,
             "direcao_etaria": direcao_etaria,
@@ -691,6 +968,34 @@ def generate_age_image(
             "restricoes_ativas": [r["id"] for r in RESTRICOES_MOTOR],
             "avaliacao_qualidade": avaliacao_qualidade,
             "matriz_capacidades": MATRIZ_ESTADO_CAPACIDADES,
+            "mediapipe_resumo": (
+                {
+                    "detectado": analise_mediapipe.get("detectado", False),
+                    "metodo_principal": analise_mediapipe.get("metodo_principal", "mediapipe_holistic"),
+                    "modelos_utilizados": analise_mediapipe.get("modelos_utilizados", []),
+                    "pessoas_detectadas_count": analise_mediapipe.get("pessoas_detectadas_count", 0),
+                    "pose_detectada": analise_mediapipe.get("pose_detectada", False),
+                    "confianca_media": analise_mediapipe.get("confianca_media", 0.0),
+                    "face_landmarks_count": analise_mediapipe.get("face_landmarks_count", 0),
+                    "maos_detectadas": analise_mediapipe.get("maos_detectadas", 0),
+                    "dedos_landmarks_count": analise_mediapipe.get("dedos_landmarks_count", 0),
+                    "postura_sugerida": analise_mediapipe.get("postura_sugerida"),
+                    "subpostura_detalhada": analise_mediapipe.get("subpostura_detalhada"),
+                    "enquadramento": analise_mediapipe.get("enquadramento", "indefinido"),
+                    "articulacoes_identificadas_count": len(analise_mediapipe.get("articulacoes_sugeridas", {})),
+                    "articulacoes_nao_identificadas": analise_mediapipe.get("articulacoes_nao_identificadas", []),
+                    "regioes_identificadas_count": len(analise_mediapipe.get("mascaras_sugeridas", {})),
+                    "regioes_nao_identificadas": analise_mediapipe.get("regioes_nao_identificadas", []),
+                    "regioes_ignoradas_por_ausencia": regioes_bloqueadas_por_ausencia,
+                    "camadas_resumo": analise_mediapipe.get("camadas_resumo", {}),
+                    "alimentacao_automatica_motor": usou_auto_mascaras or usou_auto_joints,
+                    "contorno_pontos_count": len(analise_mediapipe.get("contorno_pessoa", [])),
+                    "esqueleto_conexoes_count": len(analise_mediapipe.get("esqueleto_conexoes", [])),
+                    "tempo_ms": analise_mediapipe.get("tempo_ms", 0.0),
+                }
+                if analise_mediapipe is not None
+                else None
+            ),
         }
 
         relatorio_erro = {

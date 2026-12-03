@@ -90,6 +90,31 @@ def formatar_relatorio_tecnico_texto(relatorio_tecnico: Dict[str, Any]) -> str:
             ]
         )
 
+    mp_res = relatorio_tecnico.get("mediapipe_resumo")
+    if isinstance(mp_res, dict):
+        ausentes_ids = [
+            str(r.get("id_regiao", ""))
+            for r in mp_res.get("regioes_nao_identificadas", [])
+            if isinstance(r, dict)
+        ]
+        modelos_usados = mp_res.get("modelos_utilizados") or []
+        linhas.extend(
+            [
+                "Detecção anatômica local (MediaPipe offline):",
+                (
+                    f"  - Detectado: {mp_res.get('detectado')} | Pessoas: {mp_res.get('pessoas_detectadas_count', 1)} | "
+                    f"Método: {mp_res.get('metodo_principal', 'holistic')} | "
+                    f"Confiança: {round(float(mp_res.get('confianca_media', 0.0)) * 100, 1)}% | "
+                    f"Pose={mp_res.get('pose_detectada')} ({mp_res.get('articulacoes_identificadas_count', 0)}/19 pts), "
+                    f"FaceMesh={mp_res.get('face_landmarks_count', 0)} pts, Mãos={mp_res.get('maos_detectadas', 0)}, "
+                    f"Postura={mp_res.get('subpostura_detalhada') or mp_res.get('postura_sugerida')}, Enquadramento={mp_res.get('enquadramento', '-')}"
+                ),
+                f"  - Modelos locais .tflite utilizados: {', '.join(modelos_usados) if modelos_usados else 'Nenhum'}",
+                f"  - Alimentação automática ao motor: {'Sim' if mp_res.get('alimentacao_automatica_motor') else 'Manual/Híbrida'}",
+                f"  - Regiões não identificadas: {', '.join(ausentes_ids) if ausentes_ids else 'Nenhuma'}",
+            ]
+        )
+
     linhas.append("Sequência de processamento:")
     for idx, seq in enumerate(relatorio_tecnico.get("sequencia_processamento", []), start=1):
         linhas.append(f"  {idx}. {seq}")

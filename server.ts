@@ -10,8 +10,8 @@ const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname);
 const PORT = 3000;
 
-const ALLOWED_PROJECT_DIRS = new Set(['app', 'engine', 'models', 'storage', 'tests', 'docs']);
-const ALLOWED_ROOT_FILES = new Set(['requirements.txt', 'buildozer.spec']);
+const ALLOWED_PROJECT_DIRS = new Set(['app', 'engine', 'models', 'storage', 'tests', 'docs', 'src']);
+const ALLOWED_ROOT_FILES = new Set(['requirements.txt', 'buildozer.spec', 'server.ts']);
 
 function resolveSafeProjectPath(relPath: string): string {
   const cleaned = String(relPath || '').replace(/\\/g, '/').replace(/^\/+/, '');
@@ -69,7 +69,7 @@ function runPythonBridge<T = unknown>(acao: string, payload: Record<string, unkn
 
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '4mb' }));
+  app.use(express.json({ limit: '32mb' }));
 
   // Listar todos os arquivos reais do projeto Python
   app.get('/api/files', async (_req, res) => {
@@ -78,6 +78,54 @@ async function startServer() {
       res.json({ files });
     } catch (error) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Erro ao listar arquivos' });
+    }
+  });
+
+  // Catálogo funcional completo organizado por categorias (A..K) e função
+  app.get('/api/catalog/functions', async (_req, res) => {
+    try {
+      const catalog = await runPythonBridge('catalogo_funcional');
+      res.json(catalog);
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Erro ao listar catálogo funcional' });
+    }
+  });
+
+  app.get('/api/catalog/function', async (req, res) => {
+    try {
+      const id = String(req.query.id || '');
+      if (!id) {
+        res.status(400).json({ error: 'Identificador da função não informado.' });
+        return;
+      }
+      const detail = await runPythonBridge('detalhe_funcao_catalogo', { id });
+      res.json(detail);
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : 'Erro ao carregar função' });
+    }
+  });
+
+  app.post('/api/catalog/save', async (req, res) => {
+    try {
+      const { id, code, mode, reason } = req.body || {};
+      const result = await runPythonBridge('salvar_funcao_catalogo', {
+        id: String(id || ''),
+        codigo: typeof code === 'string' ? code : '',
+        modo: mode === 'arquivo_completo' ? 'arquivo_completo' : 'funcao',
+        motivo: String(reason || 'Edição via Central de Personalização'),
+      });
+      res.json(result);
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : 'Erro ao salvar código da função' });
+    }
+  });
+
+  app.post('/api/app/restart', async (_req, res) => {
+    try {
+      const status = await runPythonBridge('reiniciar_aplicativo');
+      res.json(status);
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Erro ao reiniciar módulos do aplicativo' });
     }
   });
 
@@ -112,7 +160,25 @@ async function startServer() {
     }
   });
 
-  // Endpoints dedicados ao Editor do Motor de Geração de Imagens
+  // Endpoints dedicados ao Editor e Processamento Real do Motor Python
+  app.post('/api/vision/detect', async (req, res) => {
+    try {
+      const result = await runPythonBridge('detectar_visao_local', req.body || {});
+      res.json(result);
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : 'Falha na detecção local via MediaPipe' });
+    }
+  });
+
+  app.post('/api/engine/process', async (req, res) => {
+    try {
+      const result = await runPythonBridge('processar_imagem_python', req.body || {});
+      res.json(result);
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : 'Falha ao processar imagem no motor Python' });
+    }
+  });
+
   app.get('/api/engine/status', async (_req, res) => {
     try {
       const status = await runPythonBridge('status_motor');

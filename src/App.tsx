@@ -5,7 +5,6 @@ import {
   SAMPLE_PHOTOS,
   criarEstadoInicialMascaras,
 } from './data/anatomicalCatalog';
-import { executarMotorGeometricoNavegador } from './engine/browserCpuEngine';
 import { StudioWorkspace } from './components/StudioWorkspace';
 import { ReportsPanel } from './components/ReportsPanel';
 import { HistoryPanel } from './components/HistoryPanel';
@@ -22,12 +21,26 @@ import type {
   MaskToolType,
   OrientationMode,
   TechnicalReport,
+  VisionDetectResponse,
+  VisionOverlaySettings,
 } from './types/studio';
 
 type AppView = 'estudio' | 'relatorios' | 'historico' | 'personalizacao' | 'configuracoes';
 
 export default function App() {
-  const [activeView, setActiveView] = useState<AppView>('estudio');
+  const [activeView, setActiveView] = useState<AppView>(() => {
+    const aba = new URLSearchParams(window.location.search).get('aba');
+    if (
+      aba === 'estudio' ||
+      aba === 'relatorios' ||
+      aba === 'historico' ||
+      aba === 'personalizacao' ||
+      aba === 'configuracoes'
+    ) {
+      return aba;
+    }
+    return 'estudio';
+  });
 
   // Tema automático seguindo o aparelho (com alternância opcional)
   const [themeMode, setThemeMode] = useState<'auto' | 'light' | 'dark'>('auto');
@@ -59,8 +72,21 @@ export default function App() {
   const jointsUndoRef = useRef<JointPointState[][]>([]);
   const jointsRedoRef = useRef<JointPointState[][]>([]);
 
-  // Motor, progresso, relatórios e histórico
+  // Motor, progresso, visão local, relatórios e histórico
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
+  const [isDetectingVision, setIsDetectingVision] = useState<boolean>(false);
+  const [visionAnalysis, setVisionAnalysis] = useState<VisionDetectResponse | null>(null);
+  const [overlayOptions, setOverlayOptions] = useState<VisionOverlaySettings>({
+    mostrarContorno: true,
+    mostrarSilhueta: true,
+    mostrarEsqueleto: true,
+    mostrarPontos: true,
+    mostrarMusculos: true,
+    mostrarFaciaisECabelo: true,
+    mostrarMalhaFacial: true,
+    mostrarRegioesSegmentadas: true,
+  });
+  const autoDetectedForUrlRef = useRef<string | null>(null);
   const [progressPct, setProgressPct] = useState<number>(0);
   const [progressText, setProgressText] = useState<string>('Pronto para processar');
   const [technicalReport, setTechnicalReport] = useState<TechnicalReport | null>(null);
@@ -149,29 +175,42 @@ export default function App() {
     jointsRedoRef.current = [];
   };
 
+  const resetAnnotationsForNewPhoto = () => {
+    masksUndoRef.current = [];
+    masksRedoRef.current = [];
+    jointsUndoRef.current = [];
+    jointsRedoRef.current = [];
+    setMasks(criarEstadoInicialMascaras());
+    setJoints(ARTICULACOES_INICIAIS.map((j) => ({ ...j })));
+    setVisionAnalysis(null);
+    autoDetectedForUrlRef.current = null;
+  };
+
   const handleSelectPhotoFile = (file: File) => {
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {
+        resetAnnotationsForNewPhoto();
         setPhotoUrl(reader.result);
         setPhotoImported(true);
         setPhotoName(file.name);
         setResultDataUrl(null);
         setCanSaveHistory(false);
-        setStatusMessage(`Imagem "${file.name}" importada. Etapa 1/5 iniciada: pinte o corpo inteiro e clique em "Concluir esta máscara".`);
+        setStatusMessage(`Imagem "${file.name}" importada. Iniciando identificação anatômica automática (MediaPipe Holistic)...`);
       }
     };
     reader.readAsDataURL(file);
   };
 
   const handleSelectSamplePhoto = (url: string, nome: string, posturaSugerida: string) => {
+    resetAnnotationsForNewPhoto();
     setPhotoUrl(url);
     setPhotoImported(true);
     setPhotoName(nome);
     setPosture(posturaSugerida);
     setResultDataUrl(null);
     setCanSaveHistory(false);
-    setStatusMessage(`Imagem "${nome}" carregada. Etapa 1/5 iniciada: pinte o corpo inteiro e clique em "Concluir esta máscara".`);
+    setStatusMessage(`Imagem "${nome}" carregada. Iniciando identificação anatômica automática (MediaPipe Holistic)...`);
   };
 
   const handlePaintMask = (
@@ -210,6 +249,7 @@ export default function App() {
           ...target,
           ativa: nextStrokes.length > 0,
           concluida: false,
+          origem: 'manual',
           transparencia: target.concluida ? 0.45 : target.transparencia,
           tracos: nextStrokes,
           centro_x: Number(cx.toFixed(4)),
@@ -384,6 +424,198 @@ export default function App() {
     setStatusMessage('Posições das articulações salvas localmente.');
   };
 
+  const extractImageDataUrl = (img: HTMLImageElement, currentUrl: string | null): string => {
+    if (currentUrl && currentUrl.startsWith('data:image/')) {
+      return currentUrl;
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = img.naturalWidth || img.width;
+    canvas.height = img.naturalHeight || img.height;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    }
+    return canvas.toDataURL('image/png');
+  };
+
+  const runMediaPipeDetection = useCallback(
+    async (img: HTMLImageElement, currentUrl: string) => {
+      setIsDetectingVision(true);
+      setStatusMessage('Identificando corpo inteiro, contorno, esqueleto, rosto e mãos automaticamente (MediaPipe Holistic offline)...');
+
+      try {
+        const dataUrl = extractImageDataUrl(img, currentUrl);
+        const response = await fetch('/api/vision/detect', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            imagem_base64: dataUrl,
+            incluir_segmentacao: true,
+          }),
+        });
+        const res: VisionDetectResponse & { error?: string } = await response.json();
+        if (!response.ok || res.error) {
+          throw new Error(res.error || 'Falha ao executar MediaPipe local.');
+        }
+
+        setVisionAnalysis(res);
+
+        if (!res.detectado) {
+          setStatusMessage(res.motivo || 'Nenhuma pessoa ou rosto detectado pelo MediaPipe.');
+          return;
+        }
+
+        if (res.postura_sugerida) {
+          setPosture(res.postura_sugerida);
+        }
+
+        const ausentesJointMap = new Map(
+          (res.articulacoes_nao_identificadas || []).map((a) => [a.id_ponto, a]),
+        );
+
+        setJoints((prev) => {
+          pushJointsUndo(prev);
+          return prev.map((j) => {
+            if (j.bloqueado) return j;
+            const sug = res.articulacoes_sugeridas?.[j.id_ponto];
+            if (sug) {
+              return {
+                ...j,
+                x: Number(Math.max(0, Math.min(1, sug.x)).toFixed(4)),
+                y: Number(Math.max(0, Math.min(1, sug.y)).toFixed(4)),
+                confianca: sug.confianca ?? 0.9,
+                identificado: true,
+                excluido: false,
+                motivo_ausencia: undefined,
+              };
+            }
+            const aus = ausentesJointMap.get(j.id_ponto);
+            if (aus) {
+              return {
+                ...j,
+                identificado: false,
+                excluido: true,
+                confianca: aus.confianca,
+                motivo_ausencia: aus.motivo,
+              };
+            }
+            return j;
+          });
+        });
+
+        const ausentesRegMap = new Map(
+          (res.regioes_nao_identificadas || []).map((r) => [r.id_regiao, r]),
+        );
+        let regioesAtualizadas = 0;
+
+        setMasks((prev) => {
+          pushMasksUndo(prev);
+          const next = { ...prev };
+
+          // Desativa regiões ausentes que não tenham sido pintadas manualmente
+          for (const [regionId, aus] of ausentesRegMap.entries()) {
+            const existing = next[regionId];
+            if (!existing || existing.bloqueada || existing.origem === 'manual') continue;
+            next[regionId] = {
+              ...existing,
+              ativa: false,
+              concluida: false,
+              confianca: aus.confianca,
+              origem: 'ausente_mediapipe',
+              status_identificacao: 'indisponivel',
+              motivo_status: aus.motivo,
+              tracos: [],
+            };
+          }
+
+          if (res.mascaras_sugeridas) {
+            for (const [regionId, box] of Object.entries(res.mascaras_sugeridas)) {
+              const existing = next[regionId];
+              if (!existing || existing.bloqueada) continue;
+              regioesAtualizadas += 1;
+
+              const isManual = existing.origem === 'manual' && existing.tracos.length > 0;
+              if (isManual) {
+                next[regionId] = {
+                  ...existing,
+                  centro_x: box.centro_x,
+                  centro_y: box.centro_y,
+                  raio_x: box.raio_x,
+                  raio_y: box.raio_y,
+                  confianca: box.confianca,
+                  status_identificacao: box.status || 'identificada',
+                  motivo_status: box.motivo_status,
+                };
+              } else {
+                const strokes =
+                  box.tracos && box.tracos.length > 0
+                    ? box.tracos
+                    : [
+                        {
+                          x: box.centro_x,
+                          y: box.centro_y,
+                          r: Math.round(Math.max(8, Math.min(64, Math.max(box.raio_x, box.raio_y) * 540))),
+                          tipo: 'adicionar' as const,
+                        },
+                      ];
+
+                next[regionId] = {
+                  ...existing,
+                  ativa: true,
+                  concluida: regionId !== 'mascara_corporal',
+                  transparencia: regionId === 'mascara_corporal' ? 0.72 : 0.65,
+                  confianca: box.confianca,
+                  origem: box.origem || 'mediapipe_holistic',
+                  status_identificacao: box.status || 'identificada',
+                  motivo_status: box.motivo_status,
+                  centro_x: box.centro_x,
+                  centro_y: box.centro_y,
+                  raio_x: box.raio_x,
+                  raio_y: box.raio_y,
+                  tracos: strokes,
+                };
+              }
+            }
+          }
+          return next;
+        });
+
+        const identCount = Object.keys(res.articulacoes_sugeridas || {}).length;
+        const confPct = Math.round((res.confianca_media ?? 0) * 100);
+        const pessoasCount = res.pessoas_detectadas_count ?? 1;
+        setStatusMessage(
+          `Identificação automática concluída em ${res.tempo_ms} ms (${confPct}% confiança): ` +
+            `${pessoasCount} pessoa(s), ${identCount}/19 articulações, ${res.face_landmarks_count} marcos faciais, ` +
+            `${res.maos_detectadas} mão(s), ${regioesAtualizadas} máscara(s) prontas para edição direta.`,
+        );
+      } catch (error) {
+        setStatusMessage(
+          `Erro na detecção MediaPipe: ${error instanceof Error ? error.message : 'Falha desconhecida'}.`,
+        );
+      } finally {
+        setIsDetectingVision(false);
+      }
+    },
+    [],
+  );
+
+  // Disparo 100% automático assim que uma fotografia é carregada no canvas
+  useEffect(() => {
+    if (photoImported && imageElement && photoUrl && autoDetectedForUrlRef.current !== photoUrl) {
+      autoDetectedForUrlRef.current = photoUrl;
+      void runMediaPipeDetection(imageElement, photoUrl);
+    }
+  }, [photoImported, imageElement, photoUrl, runMediaPipeDetection]);
+
+  const handleDetectMediaPipe = async () => {
+    if (!imageElement || !photoUrl) {
+      setStatusMessage('Importe ou selecione uma fotografia antes de executar a detecção MediaPipe.');
+      return;
+    }
+    autoDetectedForUrlRef.current = photoUrl;
+    await runMediaPipeDetection(imageElement, photoUrl);
+  };
+
   const handleGenerate = async () => {
     if (!imageElement) return;
     const profile = profiles[String(targetAge)];
@@ -393,39 +625,79 @@ export default function App() {
     }
 
     setIsProcessing(true);
-    setProgressPct(5);
-    setProgressText('Iniciando processamento CPU...');
+    setProgressPct(15);
+    setProgressText('Enviando imagem ao motor Python local (Pillow/OpenCV/SciPy/skimage)...');
     setStatusMessage(null);
     setCanSaveHistory(false);
 
-    const sourceProfile = sourceAge !== null ? profiles[String(sourceAge)] : undefined;
-    const res = await executarMotorGeometricoNavegador({
-      imageElement,
-      sourceAge,
-      targetAge,
-      profile,
-      sourceProfile,
-      masks: Object.values(masks),
-      joints,
-      intensidadeGlobal,
-      enginesConfig,
-      onProgress: (pct, etapa) => {
-        setProgressPct(pct);
-        setProgressText(etapa);
-      },
-    });
+    const progressTimer = window.setInterval(() => {
+      setProgressPct((prev) => (prev < 82 ? prev + 9 : prev));
+    }, 320);
 
-    setIsProcessing(false);
-    setTechnicalReport(res.relatorioTecnico);
-    setErrorReport(res.relatorioErro);
+    try {
+      const dataUrl = extractImageDataUrl(imageElement, photoUrl);
+      setProgressPct(35);
+      setProgressText('Executando etapas Python na CPU (MediaPipe, OpenCV, SciPy, scikit-image)...');
 
-    if (res.sucesso && res.dataUrl) {
-      setResultDataUrl(res.dataUrl);
-      setCanSaveHistory(true);
-      setStatusMessage(`Imagem gerada em ${res.relatorioTecnico.tempo_processamento_ms} ms na CPU local.`);
-    } else {
+      const response = await fetch('/api/engine/process', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          imagem_base64: dataUrl,
+          source_age: sourceAge,
+          target_age: targetAge,
+          masks: Object.values(masks),
+          joints,
+          options: {
+            intensidade_global: intensidadeGlobal,
+            interpolacao: interpolacaoModo,
+            postura: posture,
+            engines_config: enginesConfig,
+            detectar_mediapipe: true,
+          },
+        }),
+      });
+
+      const res = await response.json();
+      if (!response.ok && !res.relatorio_erro) {
+        throw new Error(res.error || 'Falha ao processar imagem no motor Python.');
+      }
+
+      setProgressPct(100);
+      setProgressText(res.sucesso ? 'Processamento Python concluído.' : 'Falha no processamento Python.');
+      if (res.relatorio_tecnico) setTechnicalReport(res.relatorio_tecnico);
+      if (res.relatorio_erro) setErrorReport(res.relatorio_erro);
+
+      if (res.sucesso && res.dataUrl) {
+        setResultDataUrl(res.dataUrl);
+        setCanSaveHistory(true);
+        const ms = res.relatorio_tecnico?.tempo_processamento_ms ?? 0;
+        setStatusMessage(`Imagem gerada em ${ms} ms pelo motor Python local (CPU).`);
+      } else {
+        setCanSaveHistory(false);
+        setStatusMessage('Erro durante o processamento Python. Consulte a aba Relatórios.');
+      }
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Erro desconhecido ao acionar motor Python.';
+      setProgressPct(0);
+      setProgressText('Falha ao conectar com o motor Python.');
+      setErrorReport({
+        ocorreu_erro: true,
+        nome_erro: 'PythonEngineBridgeError',
+        tipo_erro: 'ProcessamentoLocal',
+        arquivo_envolvido: 'engine/age_engine.py',
+        funcao_envolvida: 'generate_age_image',
+        etapa_processamento: 'Ponte Python',
+        momento_ocorrencia: new Date().toISOString(),
+        causa_identificada: msg,
+        detalhes_tecnicos: msg,
+        possivel_solucao: 'Verifique se as bibliotecas Python (PIL, numpy, cv2, scipy, skimage, mediapipe) estão acessíveis.',
+      });
       setCanSaveHistory(false);
-      setStatusMessage('Erro durante o processamento. Consulte a aba Relatórios.');
+      setStatusMessage(`Erro no motor Python: ${msg}`);
+    } finally {
+      window.clearInterval(progressTimer);
+      setIsProcessing(false);
     }
   };
 
@@ -609,6 +881,9 @@ export default function App() {
             intensidadeGlobal={intensidadeGlobal}
             interpolacaoModo={interpolacaoModo}
             isProcessing={isProcessing}
+            isDetectingVision={isDetectingVision}
+            visionAnalysis={visionAnalysis}
+            overlayOptions={overlayOptions}
             progressPct={progressPct}
             progressText={progressText}
             canSaveHistory={canSaveHistory}
@@ -617,6 +892,8 @@ export default function App() {
             statusMessage={statusMessage}
             onSelectPhotoFile={handleSelectPhotoFile}
             onSelectSamplePhoto={handleSelectSamplePhoto}
+            onDetectMediaPipe={handleDetectMediaPipe}
+            onChangeOverlayOptions={setOverlayOptions}
             onChangePosture={setPosture}
             onChangeOrientationPreview={setOrientationPreview}
             onPaintMask={handlePaintMask}

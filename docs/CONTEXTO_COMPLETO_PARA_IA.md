@@ -1,5 +1,5 @@
 # DOCUMENTAÇÃO E CONTEXTO COMPLETO — STUDIO ANDROID CPU (v2.0.0)
-Gerado automaticamente em: 2026-12-03 13:42:01
+Gerado automaticamente em: 2026-12-03 14:47:35
 
 ## 1. Objetivo do Aplicativo
 Aplicativo offline para Android desenvolvido em Python (Kivy, Pillow, NumPy, OpenCV) com motor avançado de transformação, rejuvenescimento facial, reconstrução de pele, motor capilar, proporções corporais e reconstrução conservadora de detalhes entre 1 e 60 anos, executado localmente na CPU do aparelho sem servidores nem APIs em nuvem.
@@ -10,6 +10,7 @@ Aplicativo offline para Android desenvolvido em Python (Kivy, Pillow, NumPy, Ope
 - `app/bridge_cli.py`
 - `app/customization_center.py`
 - `app/engines_manager.py`
+- `app/function_catalog.py`
 - `app/function_creator.py`
 - `app/history_manager.py`
 - `app/joints_manager.py`
@@ -34,6 +35,7 @@ Aplicativo offline para Android desenvolvido em Python (Kivy, Pillow, NumPy, Ope
 - `engine/quality_evaluator.py`
 - `engine/segmentation.py`
 - `engine/skin_reconstruction.py`
+- `engine/vision_mediapipe.py`
 - `models/__init__.py`
 - `models/age_profiles.json`
 - `models/age_profiles_generator.py`
@@ -95,30 +97,41 @@ Aplicativo offline para Android desenvolvido em Python (Kivy, Pillow, NumPy, Ope
 # Caminho: /requirements.txt
 # Finalidade: Listar todas as bibliotecas Python reais necessárias para executar
 #             o aplicativo STUDIO ANDROID CPU no Android (via Buildozer/p4a)
-#             e em ambiente desktop de testes, separando dependências obrigatórias
-#             de runtime e dependências opcionais de IA local em CPU.
-# O que ele controla: Versões e receitas de dependências Python offline.
+#             e em ambiente Python/Linux local, separando núcleo obrigatório,
+#             bibliotecas locais de visão/imagem e runtimes opcionais de IA.
+# O que ele controla: Versões e receitas de dependências Python 100% offline.
 # Quais partes utilizam: Buildozer (compilação APK), Gerenciador de Bibliotecas.
 # ==============================================================================
 
-# --- OBRIGATÓRIAS PARA INTERFACE E MOTOR CPU OFFLINE ---
+# --- NÚCLEO COMPATÍVEL COM ANDROID APK (BUILDOZER / PYTHON-FOR-ANDROID) E DESKTOP ---
 # Framework de interface gráfica multiplataforma compatível com Android (Kivy)
 kivy==2.3.0
 
-# Manipulação de imagens, carregamento, salvamento e redimensionamento base
-pillow==10.4.0
+# Abertura (EXIF), conversão RGB, preservação de qualidade e salvamento de fotografias
+pillow==9.4.0
 
-# Operações matemáticas matriciais em CPU para separação de frequências,
-# filtro bilateral, mapas YCbCr de pele/cabelo e deformação de malha
-numpy==1.26.4
+# Processamento matemático de matrizes de pixels, máscaras e coordenadas em CPU
+# Mantido na série 1.24.x no ambiente Linux por compatibilidade ABI com SciPy/scikit-image
+numpy==1.24.2
 
-# Processamento geométrico e filtros em CPU (remap, suavização, bordas)
-# Observação Android: no Buildozer usa-se a receita "opencv" do python-for-android
-opencv-python-headless==4.10.0.84
+# Máscaras, cv2.remap, YCbCr, Sobel, filtro bilateral e inpainting TELEA
+# Observação Android: no buildozer.spec utiliza-se a receita oficial "opencv"
+opencv-python-headless==4.9.0.80
 
-# --- OPCIONAIS PARA IA LOCAL REAL EM CPU (DESATIVADAS POR PADRÃO NO APK BASE) ---
-# Para ativar inferência neural local real sem internet, é obrigatório incluir
-# receita ARM64 compatível no buildozer.spec e pesos .onnx/.tflite em models/local_ai/:
+# --- BIBLIOTECAS GRATUITAS LOCAIS (ATIVAS NO AMBIENTE PYTHON CPU; FALLBACK NO APK BASE) ---
+# Interpolação spline cúbica (map_coordinates) e suavização gaussiana de campos
+scipy==1.10.1
+
+# Realce de nitidez (unsharp_mask), denoising, Sobel e métrica estrutural SSIM
+scikit-image==0.19.3
+
+# Detecção local offline (modelos .tflite embutidos): FaceMesh 478 pts, Pose 33 marcos, Mãos 21 pts
+# Observação Android: o wheel PyPI desktop do MediaPipe não compila direto via p4a;
+# no APK Android utiliza-se tflite-runtime com pesos em models/local_ai/ ou MediaPipe Android AAR.
+mediapipe==0.10.14
+
+# --- OPCIONAIS PARA MODELOS NEURAIS COMPACTOS ADICIONAIS EM CPU ---
+# Para modelos externos colocados em models/local_ai/ (sem downloads em tempo de execução):
 # onnxruntime==1.19.2
 # tflite-runtime==2.14.0
 ```

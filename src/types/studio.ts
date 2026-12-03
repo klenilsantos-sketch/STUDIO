@@ -22,6 +22,8 @@ export interface MaskStroke {
   tipo: 'adicionar';
 }
 
+export type MaskIdentificationStatus = 'identificada' | 'estimada' | 'parcialmente_visivel' | 'indisponivel';
+
 export interface MaskRegionState {
   id_regiao: string;
   nome_exibicao: string;
@@ -46,6 +48,10 @@ export interface MaskRegionState {
   raio_x: number;
   raio_y: number;
   concluida?: boolean;
+  confianca?: number;
+  origem?: string;
+  status_identificacao?: MaskIdentificationStatus;
+  motivo_status?: string;
   tracos: MaskStroke[];
 }
 
@@ -59,6 +65,20 @@ export interface JointPointState {
   precisao: number;
   bloqueado: boolean;
   excluido: boolean;
+  confianca?: number;
+  identificado?: boolean;
+  motivo_ausencia?: string;
+}
+
+export interface VisionOverlaySettings {
+  mostrarContorno: boolean;
+  mostrarSilhueta: boolean;
+  mostrarEsqueleto: boolean;
+  mostrarPontos: boolean;
+  mostrarMusculos: boolean;
+  mostrarFaciaisECabelo: boolean;
+  mostrarMalhaFacial: boolean;
+  mostrarRegioesSegmentadas: boolean;
 }
 
 export interface RegionAgeParams {
@@ -92,6 +112,7 @@ export interface QualityEvaluationReport {
   pixels_bloqueados_alterados: number;
   invariancia_areas_bloqueadas: boolean;
   pixels_editados_avaliados: number;
+  ssim_estrutural?: number | null;
   tempo_ms: number;
   pico_memoria_kb: number;
   observacoes_honestas: string[];
@@ -133,8 +154,98 @@ export interface TechnicalReport {
   pico_memoria_kb?: number;
   limitacoes_informacao?: string[];
   parametros_motores_aplicados?: Record<string, unknown>;
+  mediapipe_resumo?: {
+    detectado: boolean;
+    metodo_principal?: string;
+    modelos_utilizados?: string[];
+    pessoas_detectadas_count?: number;
+    pose_detectada: boolean;
+    confianca_media?: number;
+    face_landmarks_count: number;
+    maos_detectadas: number;
+    dedos_landmarks_count?: number;
+    postura_sugerida?: string | null;
+    subpostura_detalhada?: string | null;
+    enquadramento?: string;
+    articulacoes_identificadas_count?: number;
+    articulacoes_nao_identificadas?: Array<{ id_ponto: string; nome_exibicao: string; confianca: number; motivo: string }>;
+    regioes_identificadas_count?: number;
+    regioes_nao_identificadas?: Array<{ id_regiao: string; nome: string; confianca: number; motivo: string }>;
+    regioes_ignoradas_por_ausencia?: string[];
+    alimentacao_automatica_motor?: boolean;
+    contorno_pontos_count?: number;
+    esqueleto_conexoes_count?: number;
+    tempo_ms: number;
+  } | null;
   avaliacao_qualidade?: QualityEvaluationReport | null;
   matriz_capacidades?: CapabilityStateMatrix;
+}
+
+export interface VisionDetectResponse {
+  detectado: boolean;
+  mediapipe_ativo: boolean;
+  metodo_principal?: string;
+  modelos_utilizados?: string[];
+  resolucao?: [number, number];
+  resolucao_analise?: [number, number];
+  pessoas_detectadas_count?: number;
+  pessoas_identificadas?: Array<{
+    indice: number;
+    principal: boolean;
+    confianca: number;
+    marcos_pose_visiveis: number;
+    postura?: string;
+    enquadramento?: string;
+  }>;
+  pose_detectada: boolean;
+  pose_visibilidade_media?: number;
+  confianca_media?: number;
+  face_landmarks_count: number;
+  maos_detectadas: number;
+  dedos_landmarks_count?: number;
+  postura_sugerida?: string;
+  subpostura_detalhada?: string;
+  enquadramento?: string;
+  observacoes_postura?: string[];
+  articulacoes_sugeridas: Record<string, { x: number; y: number; confianca?: number; identificado?: boolean }>;
+  articulacoes_nao_identificadas?: Array<{
+    id_ponto: string;
+    nome_exibicao: string;
+    confianca: number;
+    motivo: string;
+  }>;
+  mascaras_sugeridas: Record<
+    string,
+    {
+      centro_x: number;
+      centro_y: number;
+      raio_x: number;
+      raio_y: number;
+      confianca?: number;
+      origem?: string;
+      status?: MaskIdentificationStatus;
+      motivo_status?: string;
+      tracos?: MaskStroke[];
+    }
+  >;
+  regioes_nao_identificadas?: Array<{
+    id_regiao: string;
+    nome: string;
+    confianca: number;
+    motivo: string;
+  }>;
+  camadas_resumo?: Record<string, string[]>;
+  esqueleto_conexoes?: Array<{ de: string; para: string; confianca: number }>;
+  contorno_pessoa?: Array<[number, number]>;
+  pontos_faciais?: {
+    total_marcos?: number;
+    confianca?: number;
+    centro_rosto_norm?: [number, number];
+    raios_rosto_norm?: [number, number];
+    malha_polilinhas?: Record<string, Array<[number, number]>>;
+  };
+  tempo_ms: number;
+  motivo: string;
 }
 
 export interface ErrorReport {
@@ -347,3 +458,90 @@ export interface MatrixAndroidCpuItem {
   ram_estimada: string;
   observacao: string;
 }
+
+export type CatalogExecutionMode =
+  | 'executavel_local'
+  | 'parcial_dependencia_opcional'
+  | 'interface_web_vite'
+  | 'config_apk_ou_servidor'
+  | 'nao_implementada';
+
+export interface CatalogFunctionSummary {
+  id: string;
+  categoria_id: string;
+  categoria_titulo: string;
+  nome: string;
+  finalidade: string;
+  caminho_relativo: string | null;
+  caminho_completo: string | null;
+  arquivo_nome: string | null;
+  simbolo_real: string | null;
+  tipo_codigo: string;
+  modo_execucao: CatalogExecutionMode;
+  observacao_execucao: string;
+  implementada: boolean;
+}
+
+export interface CatalogFunctionDetail extends CatalogFunctionSummary {
+  linha_inicio: number;
+  linha_fim: number;
+  total_linhas_arquivo: number;
+  codigo_funcao: string;
+  codigo_arquivo_completo: string;
+  docstring: string;
+  dependencias_necessarias: string[];
+  dependencias_ausentes: string[];
+  hash_arquivo: string;
+}
+
+export interface CatalogCategoryGroup {
+  id: string;
+  titulo: string;
+  descricao: string;
+  total: number;
+  funcoes: CatalogFunctionSummary[];
+}
+
+export interface AppRestartStatus {
+  reiniciado_em: string;
+  sucesso: boolean;
+  modulos_python_carregados: Array<{ caminho: string; modulo: string; carregado: boolean; erro: string | null }>;
+  falhas_carregamento: Array<{ caminho: string; modulo: string; carregado: boolean; erro: string | null }>;
+  arquivos_interface_recarregar: string[];
+  servidor_node_alterado: boolean;
+  alteracoes_carregadas_count: number;
+  mensagem: string;
+}
+
+export interface CatalogManifest {
+  aguardando_reinicializacao: boolean;
+  ultimo_reinicio: string | null;
+  alteracoes_pendentes: Array<{
+    id: string;
+    nome: string;
+    caminho_relativo: string;
+    modo_edicao: string;
+    salvo_em: string;
+    backup_id: string;
+    dependencias_necessarias: string[];
+    dependencias_ausentes: string[];
+    executavel_no_ambiente: boolean;
+  }>;
+  status_ultimo_reinicio?: AppRestartStatus | null;
+}
+
+export interface CatalogSaveResponse {
+  salvo: boolean;
+  erro?: string;
+  id?: string;
+  caminho_relativo?: string;
+  backup_id?: string;
+  aguardando_reinicializacao?: boolean;
+  dependencias_necessarias?: string[];
+  dependencias_ausentes?: string[];
+  executavel_no_ambiente?: boolean;
+  aviso_dependencia?: string | null;
+  funcao_atualizada?: CatalogFunctionDetail;
+  mensagem?: string;
+}
+
