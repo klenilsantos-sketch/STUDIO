@@ -125,6 +125,54 @@ export interface CapabilityStateMatrix {
   incompativel_com_hardware_cpu_android: string[];
 }
 
+export interface CpuProfileConfig {
+  id: 'rapido_cpu' | 'equilibrado_cpu' | 'alta_fidelidade_cpu' | string;
+  perfil_ativo?: string;
+  nome: string;
+  descricao: string;
+  max_lado_trabalho_px: number;
+  tamanho_bloco_px: number;
+  num_threads_cpu: number;
+  modo_interpolacao: string;
+  liberar_buffers_intermediarios: boolean;
+  limite_ram_estimada_mb?: number;
+}
+
+export interface CpuOptimizationMetrics {
+  blocos_processados: number;
+  tamanho_bloco_px: number;
+  threads_configuradas?: number;
+  opencv_threads_ativo?: boolean;
+  foi_redimensionada_trabalho?: boolean;
+  escala_trabalho?: number;
+  resolucao_original?: [number, number];
+  resolucao_trabalho?: [number, number];
+  buffers_liberados_total?: number;
+  buffers_liberados_objetos?: number;
+}
+
+export interface CpuProfileTestResult {
+  aprovado: boolean;
+  perfil_ativo: string;
+  resultados_perfis: Array<{
+    perfil_id: string;
+    nome: string;
+    aprovado: boolean;
+    tempo_ms: number;
+    pico_memoria_kb: number;
+    resolucao_entrada: [number, number];
+    resolucao_trabalho: [number, number];
+    redimensionamento_adaptativo_testado: boolean;
+    escala_adaptativa: number;
+    blocos_processados: number;
+    tamanho_bloco_px: number;
+    threads_configuradas: number;
+    opencv_threads_ativo: boolean;
+    buffers_liberados: number;
+    area_bloqueada_inalterada: boolean;
+  }>;
+}
+
 export interface TechnicalReport {
   versao_motor?: string;
   bibliotecas_utilizadas: string[];
@@ -152,6 +200,8 @@ export interface TechnicalReport {
   tempo_processamento_ms: number;
   motores_executados?: string[];
   pico_memoria_kb?: number;
+  perfil_cpu_aplicado?: CpuProfileConfig;
+  otimizacao_cpu?: CpuOptimizationMetrics;
   limitacoes_informacao?: string[];
   parametros_motores_aplicados?: Record<string, unknown>;
   mediapipe_resumo?: {
@@ -178,6 +228,30 @@ export interface TechnicalReport {
     tempo_ms: number;
   } | null;
   avaliacao_qualidade?: QualityEvaluationReport | null;
+  transformacao_facial_resumo?: {
+    executado: boolean;
+    direcao_etaria?: string;
+    fonte_ancoras?: string;
+    zonas_processadas?: string[];
+    pixels_processados?: number;
+    pixels_deformados?: number;
+    tempo_ms?: number;
+  } | null;
+  transformacao_corporal_resumo?: {
+    fonte_esqueleto?: string;
+    total_ossos_reais?: number;
+    ossos_ativos?: Array<{
+      regiao: string;
+      osso: string;
+      angulo_graus: number;
+      comprimento_px: number;
+    }>;
+    protecao_fundo_ativa?: boolean;
+    proteger_roupas?: number;
+    pixels_fundo_protegidos?: number;
+    usou_contorno_pessoa?: boolean;
+    proporcoes_extra_executado?: boolean;
+  } | null;
   matriz_capacidades?: CapabilityStateMatrix;
 }
 

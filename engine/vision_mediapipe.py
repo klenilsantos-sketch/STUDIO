@@ -983,6 +983,129 @@ def _gerar_regioes_musculares_externas(
     return musc, ausentes
 
 
+def extrair_ancoras_478_norm(
+    face_lms_norm: List[Tuple[float, float]],
+    articulacoes_sugeridas: Optional[Dict[str, Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
+    """
+    1. O que é essa função: Extrator de âncoras anatômicas normalizadas a partir da malha facial de 468/478 marcos do MediaPipe FaceMesh.
+    2. Para que serve: Mapear pontos-chave reais de testa, glabela, olhos, olheiras, pés de galinha, nariz, zigomático, sulco nasolabial, lábios, mandíbula, queixo e pescoço para o motor facial.
+    3. O que ela faz na imagem: Não altera pixels; apenas calcula coordenadas médias [0..1] de grupos reais de índices da malha FaceMesh e estima extensão submentual conservadora quando pescoço não veio no Pose.
+    4. Quando é executada: Dentro de detectar_anatomia_local e quando segmentar_subregioes_faciais recebe pontos faciais completos.
+    5. Quais dados recebe: face_lms_norm (lista de tuplas (x, y) normalizadas) e articulacoes_sugeridas opcional.
+    6. Quais dados devolve: Dicionário com ancoras_fixas_identidade, ancoras_zonas_faciais, segmentos_nasolabiais e eixo_facial_norm.
+    7. Quais bibliotecas utiliza: math e typing (Python padrão, 100% offline).
+    8. Quais outras funções chama: _clamp01.
+    9. Quais parâmetros controla: Mapeamento dos índices anatômicos da malha FaceMesh 468/478 e proporção submentual.
+    10. Quais restrições possui: Exige pelo menos 468 marcos válidos; nunca inventa pontos se a malha estiver vazia.
+    11. O que pode acontecer se for modificada: Índices incorretos deslocam a proteção de olhos/nariz/boca ou distorcem o sulco nasolabial.
+    """
+    n_pts = len(face_lms_norm)
+    if n_pts < 468:
+        return {}
+
+    def _pt(idx: int) -> Tuple[float, float]:
+        p = face_lms_norm[idx]
+        return _clamp01(float(p[0])), _clamp01(float(p[1]))
+
+    def _media(indices: List[int]) -> Tuple[float, float]:
+        validos = [_pt(i) for i in indices if 0 <= i < n_pts]
+        if not validos:
+            return (0.5, 0.5)
+        sx = sum(p[0] for p in validos) / len(validos)
+        sy = sum(p[1] for p in validos) / len(validos)
+        return (_clamp01(sx), _clamp01(sy))
+
+    olho_dir_centro = _pt(468) if n_pts >= 478 else _media([33, 133, 159, 145])
+    olho_esq_centro = _pt(473) if n_pts >= 478 else _media([362, 263, 386, 374])
+    nariz_ponte = _media([168, 6, 197, 195])
+    nariz_ponta = _media([1, 4, 5])
+    boca_centro = _media([13, 14, 0, 17])
+    boca_canto_dir = _pt(61)
+    boca_canto_esq = _pt(291)
+
+    testa_topo = _pt(10)
+    testa_centro = _media([151, 10, 9, 108, 337])
+    glabela = _media([9, 8, 107, 336])
+    testa_dir = _media([103, 67, 105])
+    testa_esq = _media([332, 297, 334])
+
+    olheira_dir = _media([119, 118, 101, 229])
+    olheira_esq = _media([348, 347, 330, 449])
+    pe_galinha_dir = _media([33, 226, 124, 156])
+    pe_galinha_esq = _media([263, 446, 353, 383])
+
+    zigomatico_dir = _media([116, 123, 50, 187])
+    zigomatico_esq = _media([345, 352, 280, 411])
+
+    nasolabial_dir_topo = _media([98, 203])
+    nasolabial_dir_meio = _media([206, 216])
+    nasolabial_dir_base = _media([212, 57, 61])
+    nasolabial_esq_topo = _media([327, 423])
+    nasolabial_esq_meio = _media([426, 436])
+    nasolabial_esq_base = _media([432, 287, 291])
+
+    mandibula_dir = _media([172, 136, 150, 58])
+    mandibula_esq = _media([397, 365, 379, 288])
+    queixo = _media([152, 148, 377])
+
+    dist_vertical = max(0.04, math.hypot(queixo[0] - testa_topo[0], queixo[1] - testa_topo[1]))
+    largura_zig = max(0.04, math.hypot(zigomatico_esq[0] - zigomatico_dir[0], zigomatico_esq[1] - zigomatico_dir[1]))
+
+    pesc_art = articulacoes_sugeridas.get("pescoco") if isinstance(articulacoes_sugeridas, dict) else None
+    if isinstance(pesc_art, dict) and "x" in pesc_art and "y" in pesc_art:
+        pescoco_anc = (_clamp01(float(pesc_art["x"])), _clamp01(float(pesc_art["y"])))
+    else:
+        ux = (queixo[0] - testa_topo[0]) / dist_vertical
+        uy = (queixo[1] - testa_topo[1]) / dist_vertical
+        pescoco_anc = (_clamp01(queixo[0] + ux * dist_vertical * 0.28), _clamp01(queixo[1] + uy * dist_vertical * 0.28))
+
+    return {
+        "total_marcos_utilizados": n_pts,
+        "tem_iris_478": n_pts >= 478,
+        "largura_zigomatica_norm": round(largura_zig, 4),
+        "altura_facial_norm": round(dist_vertical, 4),
+        "ancoras_fixas_identidade": {
+            "olho_direito": [round(olho_dir_centro[0], 4), round(olho_dir_centro[1], 4)],
+            "olho_esquerdo": [round(olho_esq_centro[0], 4), round(olho_esq_centro[1], 4)],
+            "nariz_ponte": [round(nariz_ponte[0], 4), round(nariz_ponte[1], 4)],
+            "nariz_ponta": [round(nariz_ponta[0], 4), round(nariz_ponta[1], 4)],
+            "boca_centro": [round(boca_centro[0], 4), round(boca_centro[1], 4)],
+            "boca_canto_direito": [round(boca_canto_dir[0], 4), round(boca_canto_dir[1], 4)],
+            "boca_canto_esquerdo": [round(boca_canto_esq[0], 4), round(boca_canto_esq[1], 4)],
+            "testa_topo": [round(testa_topo[0], 4), round(testa_topo[1], 4)],
+        },
+        "ancoras_zonas_faciais": {
+            "testa_centro": [round(testa_centro[0], 4), round(testa_centro[1], 4)],
+            "testa_direita": [round(testa_dir[0], 4), round(testa_dir[1], 4)],
+            "testa_esquerda": [round(testa_esq[0], 4), round(testa_esq[1], 4)],
+            "glabela": [round(glabela[0], 4), round(glabela[1], 4)],
+            "olheira_direita": [round(olheira_dir[0], 4), round(olheira_dir[1], 4)],
+            "olheira_esquerda": [round(olheira_esq[0], 4), round(olheira_esq[1], 4)],
+            "pe_galinha_direito": [round(pe_galinha_dir[0], 4), round(pe_galinha_dir[1], 4)],
+            "pe_galinha_esquerdo": [round(pe_galinha_esq[0], 4), round(pe_galinha_esq[1], 4)],
+            "zigomatico_direito": [round(zigomatico_dir[0], 4), round(zigomatico_dir[1], 4)],
+            "zigomatico_esquerdo": [round(zigomatico_esq[0], 4), round(zigomatico_esq[1], 4)],
+            "mandibula_direita": [round(mandibula_dir[0], 4), round(mandibula_dir[1], 4)],
+            "mandibula_esquerda": [round(mandibula_esq[0], 4), round(mandibula_esq[1], 4)],
+            "queixo": [round(queixo[0], 4), round(queixo[1], 4)],
+            "pescoco": [round(pescoco_anc[0], 4), round(pescoco_anc[1], 4)],
+        },
+        "segmentos_nasolabiais": {
+            "direito": [
+                [round(nasolabial_dir_topo[0], 4), round(nasolabial_dir_topo[1], 4)],
+                [round(nasolabial_dir_meio[0], 4), round(nasolabial_dir_meio[1], 4)],
+                [round(nasolabial_dir_base[0], 4), round(nasolabial_dir_base[1], 4)],
+            ],
+            "esquerdo": [
+                [round(nasolabial_esq_topo[0], 4), round(nasolabial_esq_topo[1], 4)],
+                [round(nasolabial_esq_meio[0], 4), round(nasolabial_esq_meio[1], 4)],
+                [round(nasolabial_esq_base[0], 4), round(nasolabial_esq_base[1], 4)],
+            ],
+        },
+    }
+
+
 def detectar_anatomia_local(
     imagem: Any,
     incluir_segmentacao_corporal: bool = True,
@@ -1675,6 +1798,7 @@ def detectar_anatomia_local(
                 0.02, 0.02, conf_face, "mediapipe_face_mesh",
             )
 
+        ancoras_478 = extrair_ancoras_478_norm(face_lms_norm, articulacoes_sugeridas)
         pontos_faciais = {
             "total_marcos": face_landmarks_count,
             "confianca": conf_face,
@@ -1685,6 +1809,7 @@ def detectar_anatomia_local(
             "nariz": nariz_pts,
             "labios": labios_pts,
             "contorno": contorno_pts,
+            "ancoras_faciais_norm": ancoras_478,
             "malha_polilinhas": {
                 "contorno": [[round(p[0], 4), round(p[1], 4)] for p in pts_face(FACEMESH_CONTORNO)],
                 "olho_esquerdo": [[round(p[0], 4), round(p[1], 4)] for p in pts_face(FACEMESH_OLHO_ESQ_POLILINHA)],

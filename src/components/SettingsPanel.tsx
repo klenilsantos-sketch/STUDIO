@@ -14,6 +14,8 @@ import {
 import type {
   AgeProfile,
   BackupEntry,
+  CpuProfileConfig,
+  CpuProfileTestResult,
   CustomFunctionRecord,
   EngineModuleConfig,
   EngineModuleTestResult,
@@ -27,6 +29,8 @@ interface SettingsPanelProps {
   selectedAgeInitial: number;
   customFunctions: CustomFunctionRecord[];
   enginesConfig?: Record<string, EngineModuleConfig>;
+  cpuProfile?: CpuProfileConfig | null;
+  availableCpuProfiles?: Record<string, CpuProfileConfig>;
   onProfileUpdated: (age: number, profile: AgeProfile) => void;
   onFunctionsChanged: () => void;
   onEnginesChanged?: () => void;
@@ -72,6 +76,9 @@ const ROTULOS_PARAMETRO_MOTOR: Record<string, string> = {
   ajuste_ombros: 'Ajuste ombros',
   ajuste_membros: 'Ajuste membros',
   ajuste_quadris: 'Ajuste quadris',
+  proteger_fundo: 'Proteger fundo externo',
+  proteger_roupas: 'Proteger bordas de roupas',
+  preservacao_continuidade_juntas: 'Continuidade entre juntas',
   nitidez_olhos_labios: 'Nitidez olhos/lábios',
   contraste_microdetalhes: 'Contraste microdetalhes',
   suavizacao_transicoes: 'Suavização transições',
@@ -90,6 +97,14 @@ const ROTULOS_PARAMETRO_MOTOR: Record<string, string> = {
   atenuacao_sulco_nasolabial: 'Sulco nasolabial',
   marcacao_vincos_maduros: 'Vincos maduros naturais',
   suavizacao_pescoco_colo: 'Transição pescoço/colo',
+  firmeza_mandibula: 'Firmeza da mandíbula / contorno',
+  volume_zigomatico: 'Volume zigomático (bochechas)',
+  suavizacao_olheiras: 'Suavização de olheiras / periorbital',
+  profundidade_olheiras_envelhecimento: 'Profundidade olheiras (envelh.)',
+  firmeza_pescoco: 'Firmeza do pescoço',
+  vincos_testa_glabela: 'Vincos testa/glabela (envelh.)',
+  pes_de_galinha_intensidade: 'Pés de galinha (envelh.)',
+  sulco_nasolabial_envelhecimento: 'Sulco nasolabial (envelh.)',
 };
 
 export const SettingsPanel: React.FC<SettingsPanelProps> = ({
@@ -97,6 +112,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   selectedAgeInitial,
   customFunctions,
   enginesConfig,
+  cpuProfile,
+  availableCpuProfiles,
   onProfileUpdated,
   onFunctionsChanged,
   onEnginesChanged,
@@ -108,7 +125,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   const [draftMotores, setDraftMotores] = useState<Record<string, Record<string, unknown>>>({});
   const [ageFeedback, setAgeFeedback] = useState<string | null>(null);
 
-  // Motores de Transformação
+  // Motores de Transformação & Perfil CPU Android
   const [localEngines, setLocalEngines] = useState<Record<string, EngineModuleConfig>>(
     enginesConfig || {},
   );
@@ -118,6 +135,22 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   >({});
   const [engineFeedback, setEngineFeedback] = useState<string | null>(null);
   const [engineBusyId, setEngineBusyId] = useState<string | null>(null);
+  const [cpuProfilesMap, setCpuProfilesMap] = useState<Record<string, CpuProfileConfig>>(
+    availableCpuProfiles || {},
+  );
+  const [cpuDraft, setCpuDraft] = useState<CpuProfileConfig>(
+    cpuProfile || {
+      id: 'equilibrado_cpu',
+      nome: 'Equilibrado CPU (Padrão Android)',
+      descricao: 'Trabalha em até 1280px com blocos de 192px e até 4 threads.',
+      max_lado_trabalho_px: 1280,
+      tamanho_bloco_px: 192,
+      num_threads_cpu: 4,
+      modo_interpolacao: 'bilinear',
+      liberar_buffers_intermediarios: true,
+    },
+  );
+  const [cpuTestResult, setCpuTestResult] = useState<CpuProfileTestResult | null>(null);
 
   // Criar Nova Função
   const [fnName, setFnName] = useState('');
@@ -171,6 +204,13 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     }
   }, [enginesConfig]);
 
+  useEffect(() => {
+    if (cpuProfile) setCpuDraft(cpuProfile);
+    if (availableCpuProfiles && Object.keys(availableCpuProfiles).length > 0) {
+      setCpuProfilesMap(availableCpuProfiles);
+    }
+  }, [cpuProfile, availableCpuProfiles]);
+
   const loadEngines = async () => {
     const res = await fetch('/api/engines');
     const data = await res.json();
@@ -183,6 +223,12 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         nextDrafts[id] = { ...(cfg.parametros || {}) };
       }
       setParamDrafts(nextDrafts);
+    }
+    if (data.perfil_cpu_android) {
+      setCpuDraft(data.perfil_cpu_android);
+    }
+    if (data.perfis_cpu_disponiveis) {
+      setCpuProfilesMap(data.perfis_cpu_disponiveis);
     }
   };
 
@@ -303,6 +349,59 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
       });
       const data: EngineModuleTestResult = await res.json();
       setEngineTestResults((prev) => ({ ...prev, [motorId]: data }));
+    } finally {
+      setEngineBusyId(null);
+    }
+  };
+
+  const handleSelectCpuPreset = (perfilId: string) => {
+    const base = cpuProfilesMap[perfilId];
+    if (base) {
+      setCpuDraft({ ...base, perfil_ativo: base.id });
+    } else {
+      setCpuDraft((prev) => ({ ...prev, id: perfilId, perfil_ativo: perfilId }));
+    }
+  };
+
+  const handleSaveCpuProfile = async () => {
+    setEngineBusyId('cpu_profile');
+    setEngineFeedback(null);
+    try {
+      const res = await fetch('/api/engines/cpu-profile', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          perfil_id: cpuDraft.id,
+          max_lado_trabalho_px: cpuDraft.max_lado_trabalho_px,
+          tamanho_bloco_px: cpuDraft.tamanho_bloco_px,
+          num_threads_cpu: cpuDraft.num_threads_cpu,
+          liberar_buffers_intermediarios: cpuDraft.liberar_buffers_intermediarios,
+        }),
+      });
+      const data = await res.json();
+      if (data.perfil_cpu_android) {
+        setCpuDraft(data.perfil_cpu_android);
+        setEngineFeedback(
+          `Perfil CPU "${data.perfil_cpu_android.nome}" (${data.perfil_cpu_android.max_lado_trabalho_px}px · blocos ${data.perfil_cpu_android.tamanho_bloco_px}px · ${data.perfil_cpu_android.num_threads_cpu} threads) salvo em storage/engines_config.json.`,
+        );
+        onEnginesChanged?.();
+      }
+    } finally {
+      setEngineBusyId(null);
+    }
+  };
+
+  const handleTestCpuOptimization = async () => {
+    setEngineBusyId('cpu_profile_test');
+    setEngineFeedback(null);
+    try {
+      const res = await fetch('/api/engines/cpu-profile/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      const data: CpuProfileTestResult = await res.json();
+      setCpuTestResult(data);
     } finally {
       setEngineBusyId(null);
     }
@@ -567,6 +666,181 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
               {engineFeedback}
             </div>
           )}
+
+          {/* PERFIL DE DESEMPENHO, BLOCOS E MEMÓRIA RAM EM CPU ANDROID */}
+          <div className="border border-neutral-200 dark:border-slate-800 rounded-xl bg-white dark:bg-slate-900 p-5 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-semibold text-neutral-900 dark:text-slate-100">
+                  Perfil de Otimização CPU Android e Memória RAM
+                </h3>
+                <p className="text-xs text-neutral-500 dark:text-slate-400 mt-0.5">
+                  Controla o redimensionamento adaptativo de trabalho, tamanho dos blocos horizontais, threads de CPU e liberação progressiva de buffers.
+                </p>
+              </div>
+              <span className="text-[11px] font-mono px-2 py-1 rounded bg-neutral-100 dark:bg-slate-800 text-neutral-700 dark:text-slate-300">
+                ativo: {cpuDraft.id}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              {(
+                ['rapido_cpu', 'equilibrado_cpu', 'alta_fidelidade_cpu'] as const
+              ).map((pid) => {
+                const preset = cpuProfilesMap[pid];
+                const selected = cpuDraft.id === pid;
+                return (
+                  <button
+                    key={pid}
+                    type="button"
+                    onClick={() => handleSelectCpuPreset(pid)}
+                    className={`text-left p-3 rounded-lg border transition-colors ${
+                      selected
+                        ? 'border-blue-600 bg-blue-50/70 dark:bg-blue-950/30'
+                        : 'border-neutral-200 dark:border-slate-800 hover:bg-neutral-50 dark:hover:bg-slate-800/50'
+                    }`}
+                  >
+                    <div className="text-xs font-semibold text-neutral-900 dark:text-slate-100">
+                      {preset?.nome || pid}
+                    </div>
+                    <div className="text-[11px] text-neutral-600 dark:text-slate-400 mt-1">
+                      {preset
+                        ? `Teto ${preset.max_lado_trabalho_px}px · Bloco ${preset.tamanho_bloco_px}px · ${preset.num_threads_cpu} threads`
+                        : pid}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+              <label className="space-y-1">
+                <span className="block text-[11px] text-neutral-600 dark:text-slate-400">
+                  Lado máx. trabalho (px)
+                </span>
+                <input
+                  type="number"
+                  min={256}
+                  max={4096}
+                  step={64}
+                  value={cpuDraft.max_lado_trabalho_px}
+                  onChange={(e) =>
+                    setCpuDraft((prev) => ({
+                      ...prev,
+                      max_lado_trabalho_px: Number(e.target.value),
+                    }))
+                  }
+                  className="w-full rounded border border-neutral-200 dark:border-slate-700 bg-neutral-50 dark:bg-slate-800 px-2.5 py-1.5 font-mono"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="block text-[11px] text-neutral-600 dark:text-slate-400">
+                  Tamanho do bloco (px)
+                </span>
+                <input
+                  type="number"
+                  min={64}
+                  max={512}
+                  step={32}
+                  value={cpuDraft.tamanho_bloco_px}
+                  onChange={(e) =>
+                    setCpuDraft((prev) => ({
+                      ...prev,
+                      tamanho_bloco_px: Number(e.target.value),
+                    }))
+                  }
+                  className="w-full rounded border border-neutral-200 dark:border-slate-700 bg-neutral-50 dark:bg-slate-800 px-2.5 py-1.5 font-mono"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="block text-[11px] text-neutral-600 dark:text-slate-400">
+                  Threads CPU (1–8)
+                </span>
+                <input
+                  type="number"
+                  min={1}
+                  max={8}
+                  step={1}
+                  value={cpuDraft.num_threads_cpu}
+                  onChange={(e) =>
+                    setCpuDraft((prev) => ({
+                      ...prev,
+                      num_threads_cpu: Number(e.target.value),
+                    }))
+                  }
+                  className="w-full rounded border border-neutral-200 dark:border-slate-700 bg-neutral-50 dark:bg-slate-800 px-2.5 py-1.5 font-mono"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="block text-[11px] text-neutral-600 dark:text-slate-400">
+                  Liberar buffers RAM
+                </span>
+                <select
+                  value={cpuDraft.liberar_buffers_intermediarios ? 'true' : 'false'}
+                  onChange={(e) =>
+                    setCpuDraft((prev) => ({
+                      ...prev,
+                      liberar_buffers_intermediarios: e.target.value === 'true',
+                    }))
+                  }
+                  className="w-full rounded border border-neutral-200 dark:border-slate-700 bg-neutral-50 dark:bg-slate-800 px-2.5 py-1.5 text-xs"
+                >
+                  <option value="true">Sim (recomendado)</option>
+                  <option value="false">Não</option>
+                </select>
+              </label>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={engineBusyId === 'cpu_profile'}
+                onClick={handleSaveCpuProfile}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-blue-600 hover:bg-blue-700 text-white"
+              >
+                <Save className="w-3.5 h-3.5" />
+                Salvar perfil CPU
+              </button>
+              <button
+                type="button"
+                disabled={engineBusyId === 'cpu_profile_test'}
+                onClick={handleTestCpuOptimization}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-blue-600 text-blue-600 dark:text-blue-400"
+              >
+                <FlaskConical className="w-3.5 h-3.5" />
+                Testar otimização CPU (tracemalloc)
+              </button>
+            </div>
+
+            {cpuTestResult && (
+              <div className="rounded-lg border border-neutral-200 dark:border-slate-800 bg-neutral-50 dark:bg-slate-800/50 p-3 text-xs space-y-2">
+                <div className="font-semibold text-neutral-900 dark:text-slate-100">
+                  Benchmark real dos 3 perfis CPU ({cpuTestResult.aprovado ? 'Aprovado' : 'Com alertas'}):
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2 font-mono text-[11px]">
+                  {cpuTestResult.resultados_perfis.map((r) => (
+                    <div
+                      key={r.perfil_id}
+                      className="p-2 rounded border border-neutral-200 dark:border-slate-700 bg-white dark:bg-slate-900 space-y-0.5"
+                    >
+                      <div className="font-sans font-semibold text-neutral-900 dark:text-slate-100">
+                        {r.nome}
+                      </div>
+                      <div>
+                        Tempo: {r.tempo_ms} ms · Pico RAM: {r.pico_memoria_kb} KB
+                      </div>
+                      <div>
+                        Grade: {r.resolucao_entrada.join('×')} → {r.resolucao_trabalho.join('×')}
+                      </div>
+                      <div>
+                        Blocos: {r.blocos_processados} ({r.tamanho_bloco_px}px) · Threads: {r.threads_configuradas}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             {orderedEngines.map((motor) => {

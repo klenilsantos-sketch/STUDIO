@@ -99,7 +99,15 @@ def executar_acao(acao: str, payload: Dict[str, Any]) -> Any:
     bibliotecas = GerenciadorBibliotecas(RAIZ_PROJETO)
 
     if acao == "detectar_visao_local":
-        img = _decodificar_imagem_entrada(payload)
+        try:
+            img = _decodificar_imagem_entrada(payload)
+        except RuntimeError as erro_pil:
+            if "Pillow" in str(erro_pil) or "PIL" in str(erro_pil):
+                return detectar_anatomia_local(
+                    None,
+                    incluir_segmentacao_corporal=bool(payload.get("incluir_segmentacao", True)),
+                )
+            raise
         return detectar_anatomia_local(
             img,
             incluir_segmentacao_corporal=bool(payload.get("incluir_segmentacao", True)),
@@ -241,6 +249,18 @@ def executar_acao(acao: str, payload: Dict[str, Any]) -> Any:
             payload.get("habilitado"),
             payload.get("parametros"),
         )
+
+    if acao == "salvar_perfil_cpu":
+        return motores.salvar_perfil_cpu(
+            perfil_id=str(payload.get("perfil_id", "equilibrado_cpu")),
+            max_lado_trabalho_px=payload.get("max_lado_trabalho_px"),
+            tamanho_bloco_px=payload.get("tamanho_bloco_px"),
+            num_threads_cpu=payload.get("num_threads_cpu"),
+            liberar_buffers_intermediarios=payload.get("liberar_buffers_intermediarios"),
+        )
+
+    if acao == "testar_otimizacao_cpu":
+        return motores.testar_otimizacao_cpu(payload.get("perfil_id"))
 
     if acao == "testar_modulo":
         return motores.testar_modulo(payload["motor_id"])

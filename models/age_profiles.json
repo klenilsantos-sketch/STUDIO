@@ -182,7 +182,12 @@
           "ajuste_contorno": 0.38,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.0,
-          "profundidade_sulco_envelhecimento": 0.0
+          "profundidade_sulco_envelhecimento": 0.0,
+          "firmeza_mandibula": 0.82,
+          "volume_zigomatico": 0.24,
+          "suavizacao_olheiras": 0.76,
+          "profundidade_olheiras_envelhecimento": 0.0,
+          "firmeza_pescoco": 0.72
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.62,
@@ -201,7 +206,10 @@
           "suavizacao_testa_olhos": 0.82,
           "atenuacao_sulco_nasolabial": 0.76,
           "marcacao_vincos_maduros": 0.0,
-          "suavizacao_pescoco_colo": 0.68
+          "suavizacao_pescoco_colo": 0.68,
+          "vincos_testa_glabela": 0.0,
+          "pes_de_galinha_intensidade": 0.0,
+          "sulco_nasolabial_envelhecimento": 0.0
         },
         "cabelo": {
           "ajuste_volume": 0.1,
@@ -403,7 +411,12 @@
           "ajuste_contorno": 0.38,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.0,
-          "profundidade_sulco_envelhecimento": 0.0
+          "profundidade_sulco_envelhecimento": 0.0,
+          "firmeza_mandibula": 0.82,
+          "volume_zigomatico": 0.24,
+          "suavizacao_olheiras": 0.76,
+          "profundidade_olheiras_envelhecimento": 0.0,
+          "firmeza_pescoco": 0.72
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.62,
@@ -422,7 +435,10 @@
           "suavizacao_testa_olhos": 0.82,
           "atenuacao_sulco_nasolabial": 0.76,
           "marcacao_vincos_maduros": 0.0,
-          "suavizacao_pescoco_colo": 0.68
+          "suavizacao_pescoco_colo": 0.68,
+          "vincos_testa_glabela": 0.0,
+          "pes_de_galinha_intensidade": 0.0,
+          "sulco_nasolabial_envelhecimento": 0.0
         },
         "cabelo": {
           "ajuste_volume": 0.1,
@@ -624,7 +640,12 @@
           "ajuste_contorno": 0.38,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.0,
-          "profundidade_sulco_envelhecimento": 0.0
+          "profundidade_sulco_envelhecimento": 0.0,
+          "firmeza_mandibula": 0.82,
+          "volume_zigomatico": 0.24,
+          "suavizacao_olheiras": 0.76,
+          "profundidade_olheiras_envelhecimento": 0.0,
+          "firmeza_pescoco": 0.72
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.62,
@@ -643,7 +664,10 @@
           "suavizacao_testa_olhos": 0.82,
           "atenuacao_sulco_nasolabial": 0.76,
           "marcacao_vincos_maduros": 0.0,
-          "suavizacao_pescoco_colo": 0.68
+          "suavizacao_pescoco_colo": 0.68,
+          "vincos_testa_glabela": 0.0,
+          "pes_de_galinha_intensidade": 0.0,
+          "sulco_nasolabial_envelhecimento": 0.0
         },
         "cabelo": {
           "ajuste_volume": 0.1,
@@ -845,7 +869,12 @@
           "ajuste_contorno": 0.38,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.0,
-          "profundidade_sulco_envelhecimento": 0.0
+          "profundidade_sulco_envelhecimento": 0.0,
+          "firmeza_mandibula": 0.82,
+          "volume_zigomatico": 0.24,
+          "suavizacao_olheiras": 0.76,
+          "profundidade_olheiras_envelhecimento": 0.0,
+          "firmeza_pescoco": 0.72
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.62,
@@ -864,7 +893,10 @@
           "suavizacao_testa_olhos": 0.82,
           "atenuacao_sulco_nasolabial": 0.76,
           "marcacao_vincos_maduros": 0.0,
-          "suavizacao_pescoco_colo": 0.68
+          "suavizacao_pescoco_colo": 0.68,
+          "vincos_testa_glabela": 0.0,
+          "pes_de_galinha_intensidade": 0.0,
+          "sulco_nasolabial_envelhecimento": 0.0
         },
         "cabelo": {
           "ajuste_volume": 0.1,
@@ -1066,7 +1098,12 @@
           "ajuste_contorno": 0.38,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.0,
-          "profundidade_sulco_envelhecimento": 0.0
+          "profundidade_sulco_envelhecimento": 0.0,
+          "firmeza_mandibula": 0.82,
+          "volume_zigomatico": 0.24,
+          "suavizacao_olheiras": 0.76,
+          "profundidade_olheiras_envelhecimento": 0.0,
+          "firmeza_pescoco": 0.72
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.62,
@@ -1085,7 +1122,10 @@
           "suavizacao_testa_olhos": 0.82,
           "atenuacao_sulco_nasolabial": 0.76,
           "marcacao_vincos_maduros": 0.0,
-          "suavizacao_pescoco_colo": 0.68
+          "suavizacao_pescoco_colo": 0.68,
+          "vincos_testa_glabela": 0.0,
+          "pes_de_galinha_intensidade": 0.0,
+          "sulco_nasolabial_envelhecimento": 0.0
         },
         "cabelo": {
           "ajuste_volume": 0.1,
@@ -1287,7 +1327,12 @@
           "ajuste_contorno": 0.38,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.0,
-          "profundidade_sulco_envelhecimento": 0.0
+          "profundidade_sulco_envelhecimento": 0.0,
+          "firmeza_mandibula": 0.82,
+          "volume_zigomatico": 0.24,
+          "suavizacao_olheiras": 0.76,
+          "profundidade_olheiras_envelhecimento": 0.0,
+          "firmeza_pescoco": 0.72
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.62,
@@ -1306,7 +1351,10 @@
           "suavizacao_testa_olhos": 0.82,
           "atenuacao_sulco_nasolabial": 0.76,
           "marcacao_vincos_maduros": 0.0,
-          "suavizacao_pescoco_colo": 0.68
+          "suavizacao_pescoco_colo": 0.68,
+          "vincos_testa_glabela": 0.0,
+          "pes_de_galinha_intensidade": 0.0,
+          "sulco_nasolabial_envelhecimento": 0.0
         },
         "cabelo": {
           "ajuste_volume": 0.1,
@@ -1508,7 +1556,12 @@
           "ajuste_contorno": 0.38,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.0,
-          "profundidade_sulco_envelhecimento": 0.0
+          "profundidade_sulco_envelhecimento": 0.0,
+          "firmeza_mandibula": 0.82,
+          "volume_zigomatico": 0.24,
+          "suavizacao_olheiras": 0.76,
+          "profundidade_olheiras_envelhecimento": 0.0,
+          "firmeza_pescoco": 0.72
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.62,
@@ -1527,7 +1580,10 @@
           "suavizacao_testa_olhos": 0.82,
           "atenuacao_sulco_nasolabial": 0.76,
           "marcacao_vincos_maduros": 0.0,
-          "suavizacao_pescoco_colo": 0.68
+          "suavizacao_pescoco_colo": 0.68,
+          "vincos_testa_glabela": 0.0,
+          "pes_de_galinha_intensidade": 0.0,
+          "sulco_nasolabial_envelhecimento": 0.0
         },
         "cabelo": {
           "ajuste_volume": 0.1,
@@ -1729,7 +1785,12 @@
           "ajuste_contorno": 0.38,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.0,
-          "profundidade_sulco_envelhecimento": 0.0
+          "profundidade_sulco_envelhecimento": 0.0,
+          "firmeza_mandibula": 0.82,
+          "volume_zigomatico": 0.24,
+          "suavizacao_olheiras": 0.76,
+          "profundidade_olheiras_envelhecimento": 0.0,
+          "firmeza_pescoco": 0.72
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.62,
@@ -1748,7 +1809,10 @@
           "suavizacao_testa_olhos": 0.82,
           "atenuacao_sulco_nasolabial": 0.76,
           "marcacao_vincos_maduros": 0.0,
-          "suavizacao_pescoco_colo": 0.68
+          "suavizacao_pescoco_colo": 0.68,
+          "vincos_testa_glabela": 0.0,
+          "pes_de_galinha_intensidade": 0.0,
+          "sulco_nasolabial_envelhecimento": 0.0
         },
         "cabelo": {
           "ajuste_volume": 0.1,
@@ -1950,7 +2014,12 @@
           "ajuste_contorno": 0.38,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.0,
-          "profundidade_sulco_envelhecimento": 0.0
+          "profundidade_sulco_envelhecimento": 0.0,
+          "firmeza_mandibula": 0.82,
+          "volume_zigomatico": 0.24,
+          "suavizacao_olheiras": 0.76,
+          "profundidade_olheiras_envelhecimento": 0.0,
+          "firmeza_pescoco": 0.72
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.62,
@@ -1969,7 +2038,10 @@
           "suavizacao_testa_olhos": 0.82,
           "atenuacao_sulco_nasolabial": 0.76,
           "marcacao_vincos_maduros": 0.0,
-          "suavizacao_pescoco_colo": 0.68
+          "suavizacao_pescoco_colo": 0.68,
+          "vincos_testa_glabela": 0.0,
+          "pes_de_galinha_intensidade": 0.0,
+          "sulco_nasolabial_envelhecimento": 0.0
         },
         "cabelo": {
           "ajuste_volume": 0.1,
@@ -2171,7 +2243,12 @@
           "ajuste_contorno": 0.38,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.0,
-          "profundidade_sulco_envelhecimento": 0.0
+          "profundidade_sulco_envelhecimento": 0.0,
+          "firmeza_mandibula": 0.82,
+          "volume_zigomatico": 0.24,
+          "suavizacao_olheiras": 0.76,
+          "profundidade_olheiras_envelhecimento": 0.0,
+          "firmeza_pescoco": 0.72
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.62,
@@ -2190,7 +2267,10 @@
           "suavizacao_testa_olhos": 0.82,
           "atenuacao_sulco_nasolabial": 0.76,
           "marcacao_vincos_maduros": 0.0,
-          "suavizacao_pescoco_colo": 0.68
+          "suavizacao_pescoco_colo": 0.68,
+          "vincos_testa_glabela": 0.0,
+          "pes_de_galinha_intensidade": 0.0,
+          "sulco_nasolabial_envelhecimento": 0.0
         },
         "cabelo": {
           "ajuste_volume": 0.1,
@@ -2392,7 +2472,12 @@
           "ajuste_contorno": 0.38,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.0,
-          "profundidade_sulco_envelhecimento": 0.0
+          "profundidade_sulco_envelhecimento": 0.0,
+          "firmeza_mandibula": 0.82,
+          "volume_zigomatico": 0.24,
+          "suavizacao_olheiras": 0.76,
+          "profundidade_olheiras_envelhecimento": 0.0,
+          "firmeza_pescoco": 0.72
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.62,
@@ -2411,7 +2496,10 @@
           "suavizacao_testa_olhos": 0.82,
           "atenuacao_sulco_nasolabial": 0.76,
           "marcacao_vincos_maduros": 0.0,
-          "suavizacao_pescoco_colo": 0.68
+          "suavizacao_pescoco_colo": 0.68,
+          "vincos_testa_glabela": 0.0,
+          "pes_de_galinha_intensidade": 0.0,
+          "sulco_nasolabial_envelhecimento": 0.0
         },
         "cabelo": {
           "ajuste_volume": 0.1,
@@ -2613,7 +2701,12 @@
           "ajuste_contorno": 0.38,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.0,
-          "profundidade_sulco_envelhecimento": 0.0
+          "profundidade_sulco_envelhecimento": 0.0,
+          "firmeza_mandibula": 0.82,
+          "volume_zigomatico": 0.24,
+          "suavizacao_olheiras": 0.76,
+          "profundidade_olheiras_envelhecimento": 0.0,
+          "firmeza_pescoco": 0.72
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.62,
@@ -2632,7 +2725,10 @@
           "suavizacao_testa_olhos": 0.82,
           "atenuacao_sulco_nasolabial": 0.76,
           "marcacao_vincos_maduros": 0.0,
-          "suavizacao_pescoco_colo": 0.68
+          "suavizacao_pescoco_colo": 0.68,
+          "vincos_testa_glabela": 0.0,
+          "pes_de_galinha_intensidade": 0.0,
+          "sulco_nasolabial_envelhecimento": 0.0
         },
         "cabelo": {
           "ajuste_volume": 0.1,
@@ -2834,7 +2930,12 @@
           "ajuste_contorno": 0.38,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.0,
-          "profundidade_sulco_envelhecimento": 0.0
+          "profundidade_sulco_envelhecimento": 0.0,
+          "firmeza_mandibula": 0.82,
+          "volume_zigomatico": 0.24,
+          "suavizacao_olheiras": 0.76,
+          "profundidade_olheiras_envelhecimento": 0.0,
+          "firmeza_pescoco": 0.72
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.62,
@@ -2853,7 +2954,10 @@
           "suavizacao_testa_olhos": 0.82,
           "atenuacao_sulco_nasolabial": 0.76,
           "marcacao_vincos_maduros": 0.0,
-          "suavizacao_pescoco_colo": 0.68
+          "suavizacao_pescoco_colo": 0.68,
+          "vincos_testa_glabela": 0.0,
+          "pes_de_galinha_intensidade": 0.0,
+          "sulco_nasolabial_envelhecimento": 0.0
         },
         "cabelo": {
           "ajuste_volume": 0.1,
@@ -3055,7 +3159,12 @@
           "ajuste_contorno": 0.38,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.0,
-          "profundidade_sulco_envelhecimento": 0.0
+          "profundidade_sulco_envelhecimento": 0.0,
+          "firmeza_mandibula": 0.82,
+          "volume_zigomatico": 0.24,
+          "suavizacao_olheiras": 0.76,
+          "profundidade_olheiras_envelhecimento": 0.0,
+          "firmeza_pescoco": 0.72
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.62,
@@ -3074,7 +3183,10 @@
           "suavizacao_testa_olhos": 0.82,
           "atenuacao_sulco_nasolabial": 0.76,
           "marcacao_vincos_maduros": 0.0,
-          "suavizacao_pescoco_colo": 0.68
+          "suavizacao_pescoco_colo": 0.68,
+          "vincos_testa_glabela": 0.0,
+          "pes_de_galinha_intensidade": 0.0,
+          "sulco_nasolabial_envelhecimento": 0.0
         },
         "cabelo": {
           "ajuste_volume": 0.1,
@@ -3276,7 +3388,12 @@
           "ajuste_contorno": 0.38,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.0,
-          "profundidade_sulco_envelhecimento": 0.0
+          "profundidade_sulco_envelhecimento": 0.0,
+          "firmeza_mandibula": 0.82,
+          "volume_zigomatico": 0.24,
+          "suavizacao_olheiras": 0.76,
+          "profundidade_olheiras_envelhecimento": 0.0,
+          "firmeza_pescoco": 0.72
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.62,
@@ -3295,7 +3412,10 @@
           "suavizacao_testa_olhos": 0.82,
           "atenuacao_sulco_nasolabial": 0.76,
           "marcacao_vincos_maduros": 0.0,
-          "suavizacao_pescoco_colo": 0.68
+          "suavizacao_pescoco_colo": 0.68,
+          "vincos_testa_glabela": 0.0,
+          "pes_de_galinha_intensidade": 0.0,
+          "sulco_nasolabial_envelhecimento": 0.0
         },
         "cabelo": {
           "ajuste_volume": 0.1,
@@ -3497,7 +3617,12 @@
           "ajuste_contorno": 0.38,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.0,
-          "profundidade_sulco_envelhecimento": 0.0
+          "profundidade_sulco_envelhecimento": 0.0,
+          "firmeza_mandibula": 0.82,
+          "volume_zigomatico": 0.24,
+          "suavizacao_olheiras": 0.76,
+          "profundidade_olheiras_envelhecimento": 0.0,
+          "firmeza_pescoco": 0.72
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.62,
@@ -3516,7 +3641,10 @@
           "suavizacao_testa_olhos": 0.82,
           "atenuacao_sulco_nasolabial": 0.76,
           "marcacao_vincos_maduros": 0.0,
-          "suavizacao_pescoco_colo": 0.68
+          "suavizacao_pescoco_colo": 0.68,
+          "vincos_testa_glabela": 0.0,
+          "pes_de_galinha_intensidade": 0.0,
+          "sulco_nasolabial_envelhecimento": 0.0
         },
         "cabelo": {
           "ajuste_volume": 0.1,
@@ -3718,7 +3846,12 @@
           "ajuste_contorno": 0.38,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.0,
-          "profundidade_sulco_envelhecimento": 0.0
+          "profundidade_sulco_envelhecimento": 0.0,
+          "firmeza_mandibula": 0.82,
+          "volume_zigomatico": 0.24,
+          "suavizacao_olheiras": 0.76,
+          "profundidade_olheiras_envelhecimento": 0.0,
+          "firmeza_pescoco": 0.72
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.62,
@@ -3737,7 +3870,10 @@
           "suavizacao_testa_olhos": 0.82,
           "atenuacao_sulco_nasolabial": 0.76,
           "marcacao_vincos_maduros": 0.0,
-          "suavizacao_pescoco_colo": 0.68
+          "suavizacao_pescoco_colo": 0.68,
+          "vincos_testa_glabela": 0.0,
+          "pes_de_galinha_intensidade": 0.0,
+          "sulco_nasolabial_envelhecimento": 0.0
         },
         "cabelo": {
           "ajuste_volume": 0.1,
@@ -3939,7 +4075,12 @@
           "ajuste_contorno": 0.38,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.0,
-          "profundidade_sulco_envelhecimento": 0.0
+          "profundidade_sulco_envelhecimento": 0.0,
+          "firmeza_mandibula": 0.82,
+          "volume_zigomatico": 0.24,
+          "suavizacao_olheiras": 0.76,
+          "profundidade_olheiras_envelhecimento": 0.0,
+          "firmeza_pescoco": 0.72
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.62,
@@ -3958,7 +4099,10 @@
           "suavizacao_testa_olhos": 0.82,
           "atenuacao_sulco_nasolabial": 0.76,
           "marcacao_vincos_maduros": 0.0,
-          "suavizacao_pescoco_colo": 0.68
+          "suavizacao_pescoco_colo": 0.68,
+          "vincos_testa_glabela": 0.0,
+          "pes_de_galinha_intensidade": 0.0,
+          "sulco_nasolabial_envelhecimento": 0.0
         },
         "cabelo": {
           "ajuste_volume": 0.1,
@@ -4160,7 +4304,12 @@
           "ajuste_contorno": 0.371,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.0,
-          "profundidade_sulco_envelhecimento": 0.0
+          "profundidade_sulco_envelhecimento": 0.0,
+          "firmeza_mandibula": 0.8005,
+          "volume_zigomatico": 0.2343,
+          "suavizacao_olheiras": 0.7419,
+          "profundidade_olheiras_envelhecimento": 0.0,
+          "firmeza_pescoco": 0.7029
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.6052,
@@ -4179,7 +4328,10 @@
           "suavizacao_testa_olhos": 0.8005,
           "atenuacao_sulco_nasolabial": 0.7419,
           "marcacao_vincos_maduros": 0.0,
-          "suavizacao_pescoco_colo": 0.6638
+          "suavizacao_pescoco_colo": 0.6638,
+          "vincos_testa_glabela": 0.0,
+          "pes_de_galinha_intensidade": 0.0,
+          "sulco_nasolabial_envelhecimento": 0.0
         },
         "cabelo": {
           "ajuste_volume": 0.0976,
@@ -4381,7 +4533,12 @@
           "ajuste_contorno": 0.3619,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.0,
-          "profundidade_sulco_envelhecimento": 0.0
+          "profundidade_sulco_envelhecimento": 0.0,
+          "firmeza_mandibula": 0.781,
+          "volume_zigomatico": 0.2286,
+          "suavizacao_olheiras": 0.7238,
+          "profundidade_olheiras_envelhecimento": 0.0,
+          "firmeza_pescoco": 0.6857
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.5905,
@@ -4400,7 +4557,10 @@
           "suavizacao_testa_olhos": 0.781,
           "atenuacao_sulco_nasolabial": 0.7238,
           "marcacao_vincos_maduros": 0.0,
-          "suavizacao_pescoco_colo": 0.6476
+          "suavizacao_pescoco_colo": 0.6476,
+          "vincos_testa_glabela": 0.0,
+          "pes_de_galinha_intensidade": 0.0,
+          "sulco_nasolabial_envelhecimento": 0.0
         },
         "cabelo": {
           "ajuste_volume": 0.0952,
@@ -4602,7 +4762,12 @@
           "ajuste_contorno": 0.3529,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.0,
-          "profundidade_sulco_envelhecimento": 0.0
+          "profundidade_sulco_envelhecimento": 0.0,
+          "firmeza_mandibula": 0.7614,
+          "volume_zigomatico": 0.2229,
+          "suavizacao_olheiras": 0.7057,
+          "profundidade_olheiras_envelhecimento": 0.0,
+          "firmeza_pescoco": 0.6686
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.5757,
@@ -4621,7 +4786,10 @@
           "suavizacao_testa_olhos": 0.7614,
           "atenuacao_sulco_nasolabial": 0.7057,
           "marcacao_vincos_maduros": 0.0,
-          "suavizacao_pescoco_colo": 0.6314
+          "suavizacao_pescoco_colo": 0.6314,
+          "vincos_testa_glabela": 0.0,
+          "pes_de_galinha_intensidade": 0.0,
+          "sulco_nasolabial_envelhecimento": 0.0
         },
         "cabelo": {
           "ajuste_volume": 0.0929,
@@ -4823,7 +4991,12 @@
           "ajuste_contorno": 0.3438,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.0,
-          "profundidade_sulco_envelhecimento": 0.0
+          "profundidade_sulco_envelhecimento": 0.0,
+          "firmeza_mandibula": 0.7419,
+          "volume_zigomatico": 0.2171,
+          "suavizacao_olheiras": 0.6876,
+          "profundidade_olheiras_envelhecimento": 0.0,
+          "firmeza_pescoco": 0.6514
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.561,
@@ -4842,7 +5015,10 @@
           "suavizacao_testa_olhos": 0.7419,
           "atenuacao_sulco_nasolabial": 0.6876,
           "marcacao_vincos_maduros": 0.0,
-          "suavizacao_pescoco_colo": 0.6152
+          "suavizacao_pescoco_colo": 0.6152,
+          "vincos_testa_glabela": 0.0,
+          "pes_de_galinha_intensidade": 0.0,
+          "sulco_nasolabial_envelhecimento": 0.0
         },
         "cabelo": {
           "ajuste_volume": 0.0905,
@@ -5044,7 +5220,12 @@
           "ajuste_contorno": 0.3348,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.0,
-          "profundidade_sulco_envelhecimento": 0.0
+          "profundidade_sulco_envelhecimento": 0.0,
+          "firmeza_mandibula": 0.7224,
+          "volume_zigomatico": 0.2114,
+          "suavizacao_olheiras": 0.6695,
+          "profundidade_olheiras_envelhecimento": 0.0,
+          "firmeza_pescoco": 0.6343
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.5462,
@@ -5063,7 +5244,10 @@
           "suavizacao_testa_olhos": 0.7224,
           "atenuacao_sulco_nasolabial": 0.6695,
           "marcacao_vincos_maduros": 0.0,
-          "suavizacao_pescoco_colo": 0.599
+          "suavizacao_pescoco_colo": 0.599,
+          "vincos_testa_glabela": 0.0,
+          "pes_de_galinha_intensidade": 0.0,
+          "sulco_nasolabial_envelhecimento": 0.0
         },
         "cabelo": {
           "ajuste_volume": 0.0881,
@@ -5265,7 +5449,12 @@
           "ajuste_contorno": 0.3257,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.0,
-          "profundidade_sulco_envelhecimento": 0.0
+          "profundidade_sulco_envelhecimento": 0.0,
+          "firmeza_mandibula": 0.7029,
+          "volume_zigomatico": 0.2057,
+          "suavizacao_olheiras": 0.6514,
+          "profundidade_olheiras_envelhecimento": 0.0,
+          "firmeza_pescoco": 0.6171
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.5314,
@@ -5284,7 +5473,10 @@
           "suavizacao_testa_olhos": 0.7029,
           "atenuacao_sulco_nasolabial": 0.6514,
           "marcacao_vincos_maduros": 0.0,
-          "suavizacao_pescoco_colo": 0.5829
+          "suavizacao_pescoco_colo": 0.5829,
+          "vincos_testa_glabela": 0.0,
+          "pes_de_galinha_intensidade": 0.0,
+          "sulco_nasolabial_envelhecimento": 0.0
         },
         "cabelo": {
           "ajuste_volume": 0.0857,
@@ -5486,7 +5678,12 @@
           "ajuste_contorno": 0.3167,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.0,
-          "profundidade_sulco_envelhecimento": 0.0
+          "profundidade_sulco_envelhecimento": 0.0,
+          "firmeza_mandibula": 0.6833,
+          "volume_zigomatico": 0.2,
+          "suavizacao_olheiras": 0.6333,
+          "profundidade_olheiras_envelhecimento": 0.0,
+          "firmeza_pescoco": 0.6
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.5167,
@@ -5505,7 +5702,10 @@
           "suavizacao_testa_olhos": 0.6833,
           "atenuacao_sulco_nasolabial": 0.6333,
           "marcacao_vincos_maduros": 0.0,
-          "suavizacao_pescoco_colo": 0.5667
+          "suavizacao_pescoco_colo": 0.5667,
+          "vincos_testa_glabela": 0.0,
+          "pes_de_galinha_intensidade": 0.0,
+          "sulco_nasolabial_envelhecimento": 0.0
         },
         "cabelo": {
           "ajuste_volume": 0.0833,
@@ -5707,7 +5907,12 @@
           "ajuste_contorno": 0.3076,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.0,
-          "profundidade_sulco_envelhecimento": 0.0
+          "profundidade_sulco_envelhecimento": 0.0,
+          "firmeza_mandibula": 0.6638,
+          "volume_zigomatico": 0.1943,
+          "suavizacao_olheiras": 0.6152,
+          "profundidade_olheiras_envelhecimento": 0.0,
+          "firmeza_pescoco": 0.5829
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.5019,
@@ -5726,7 +5931,10 @@
           "suavizacao_testa_olhos": 0.6638,
           "atenuacao_sulco_nasolabial": 0.6152,
           "marcacao_vincos_maduros": 0.0,
-          "suavizacao_pescoco_colo": 0.5505
+          "suavizacao_pescoco_colo": 0.5505,
+          "vincos_testa_glabela": 0.0,
+          "pes_de_galinha_intensidade": 0.0,
+          "sulco_nasolabial_envelhecimento": 0.0
         },
         "cabelo": {
           "ajuste_volume": 0.081,
@@ -5928,7 +6136,12 @@
           "ajuste_contorno": 0.2986,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.0,
-          "profundidade_sulco_envelhecimento": 0.0
+          "profundidade_sulco_envelhecimento": 0.0,
+          "firmeza_mandibula": 0.6443,
+          "volume_zigomatico": 0.1886,
+          "suavizacao_olheiras": 0.5971,
+          "profundidade_olheiras_envelhecimento": 0.0,
+          "firmeza_pescoco": 0.5657
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.4871,
@@ -5947,7 +6160,10 @@
           "suavizacao_testa_olhos": 0.6443,
           "atenuacao_sulco_nasolabial": 0.5971,
           "marcacao_vincos_maduros": 0.0,
-          "suavizacao_pescoco_colo": 0.5343
+          "suavizacao_pescoco_colo": 0.5343,
+          "vincos_testa_glabela": 0.0,
+          "pes_de_galinha_intensidade": 0.0,
+          "sulco_nasolabial_envelhecimento": 0.0
         },
         "cabelo": {
           "ajuste_volume": 0.0786,
@@ -6149,7 +6365,12 @@
           "ajuste_contorno": 0.2895,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.0,
-          "profundidade_sulco_envelhecimento": 0.0
+          "profundidade_sulco_envelhecimento": 0.0,
+          "firmeza_mandibula": 0.6248,
+          "volume_zigomatico": 0.1829,
+          "suavizacao_olheiras": 0.579,
+          "profundidade_olheiras_envelhecimento": 0.0,
+          "firmeza_pescoco": 0.5486
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.4724,
@@ -6168,7 +6389,10 @@
           "suavizacao_testa_olhos": 0.6248,
           "atenuacao_sulco_nasolabial": 0.579,
           "marcacao_vincos_maduros": 0.0,
-          "suavizacao_pescoco_colo": 0.5181
+          "suavizacao_pescoco_colo": 0.5181,
+          "vincos_testa_glabela": 0.0,
+          "pes_de_galinha_intensidade": 0.0,
+          "sulco_nasolabial_envelhecimento": 0.0
         },
         "cabelo": {
           "ajuste_volume": 0.0762,
@@ -6370,7 +6594,12 @@
           "ajuste_contorno": 0.2805,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.0,
-          "profundidade_sulco_envelhecimento": 0.0
+          "profundidade_sulco_envelhecimento": 0.0,
+          "firmeza_mandibula": 0.6052,
+          "volume_zigomatico": 0.1771,
+          "suavizacao_olheiras": 0.561,
+          "profundidade_olheiras_envelhecimento": 0.0,
+          "firmeza_pescoco": 0.5314
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.4623,
@@ -6389,7 +6618,10 @@
           "suavizacao_testa_olhos": 0.6052,
           "atenuacao_sulco_nasolabial": 0.561,
           "marcacao_vincos_maduros": 0.0,
-          "suavizacao_pescoco_colo": 0.5019
+          "suavizacao_pescoco_colo": 0.5019,
+          "vincos_testa_glabela": 0.0,
+          "pes_de_galinha_intensidade": 0.0,
+          "sulco_nasolabial_envelhecimento": 0.0
         },
         "cabelo": {
           "ajuste_volume": 0.0738,
@@ -6591,7 +6823,12 @@
           "ajuste_contorno": 0.2714,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.0,
-          "profundidade_sulco_envelhecimento": 0.0
+          "profundidade_sulco_envelhecimento": 0.0,
+          "firmeza_mandibula": 0.5857,
+          "volume_zigomatico": 0.1714,
+          "suavizacao_olheiras": 0.5429,
+          "profundidade_olheiras_envelhecimento": 0.0,
+          "firmeza_pescoco": 0.5143
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.4522,
@@ -6610,7 +6847,10 @@
           "suavizacao_testa_olhos": 0.5857,
           "atenuacao_sulco_nasolabial": 0.5429,
           "marcacao_vincos_maduros": 0.0,
-          "suavizacao_pescoco_colo": 0.4857
+          "suavizacao_pescoco_colo": 0.4857,
+          "vincos_testa_glabela": 0.0,
+          "pes_de_galinha_intensidade": 0.0,
+          "sulco_nasolabial_envelhecimento": 0.0
         },
         "cabelo": {
           "ajuste_volume": 0.0714,
@@ -6812,7 +7052,12 @@
           "ajuste_contorno": 0.2624,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.0,
-          "profundidade_sulco_envelhecimento": 0.0
+          "profundidade_sulco_envelhecimento": 0.0,
+          "firmeza_mandibula": 0.5662,
+          "volume_zigomatico": 0.1657,
+          "suavizacao_olheiras": 0.5248,
+          "profundidade_olheiras_envelhecimento": 0.0,
+          "firmeza_pescoco": 0.4971
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.4422,
@@ -6831,7 +7076,10 @@
           "suavizacao_testa_olhos": 0.5662,
           "atenuacao_sulco_nasolabial": 0.5248,
           "marcacao_vincos_maduros": 0.0,
-          "suavizacao_pescoco_colo": 0.4695
+          "suavizacao_pescoco_colo": 0.4695,
+          "vincos_testa_glabela": 0.0,
+          "pes_de_galinha_intensidade": 0.0,
+          "sulco_nasolabial_envelhecimento": 0.0
         },
         "cabelo": {
           "ajuste_volume": 0.069,
@@ -7033,7 +7281,12 @@
           "ajuste_contorno": 0.2533,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.0,
-          "profundidade_sulco_envelhecimento": 0.0
+          "profundidade_sulco_envelhecimento": 0.0,
+          "firmeza_mandibula": 0.5467,
+          "volume_zigomatico": 0.16,
+          "suavizacao_olheiras": 0.5067,
+          "profundidade_olheiras_envelhecimento": 0.0,
+          "firmeza_pescoco": 0.48
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.4321,
@@ -7052,7 +7305,10 @@
           "suavizacao_testa_olhos": 0.5467,
           "atenuacao_sulco_nasolabial": 0.5067,
           "marcacao_vincos_maduros": 0.0,
-          "suavizacao_pescoco_colo": 0.4533
+          "suavizacao_pescoco_colo": 0.4533,
+          "vincos_testa_glabela": 0.0,
+          "pes_de_galinha_intensidade": 0.0,
+          "sulco_nasolabial_envelhecimento": 0.0
         },
         "cabelo": {
           "ajuste_volume": 0.0667,
@@ -7251,10 +7507,15 @@
           "reducao_rugas": 0.5464,
           "preservacao_poros": 0.8243,
           "correcao_manchas": 0.4179,
-          "ajuste_contorno": 0.2443,
+          "ajuste_contorno": 0.2564,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.0196,
-          "profundidade_sulco_envelhecimento": 0.0161
+          "profundidade_sulco_envelhecimento": 0.0161,
+          "firmeza_mandibula": 0.5271,
+          "volume_zigomatico": 0.1479,
+          "suavizacao_olheiras": 0.4886,
+          "profundidade_olheiras_envelhecimento": 0.0186,
+          "firmeza_pescoco": 0.4629
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.422,
@@ -7273,7 +7534,10 @@
           "suavizacao_testa_olhos": 0.5271,
           "atenuacao_sulco_nasolabial": 0.4886,
           "marcacao_vincos_maduros": 0.0207,
-          "suavizacao_pescoco_colo": 0.4371
+          "suavizacao_pescoco_colo": 0.4371,
+          "vincos_testa_glabela": 0.0193,
+          "pes_de_galinha_intensidade": 0.0171,
+          "sulco_nasolabial_envelhecimento": 0.0207
         },
         "cabelo": {
           "ajuste_volume": 0.0621,
@@ -7472,10 +7736,15 @@
           "reducao_rugas": 0.5262,
           "preservacao_poros": 0.8219,
           "correcao_manchas": 0.4024,
-          "ajuste_contorno": 0.2352,
+          "ajuste_contorno": 0.2595,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.0393,
-          "profundidade_sulco_envelhecimento": 0.0321
+          "profundidade_sulco_envelhecimento": 0.0321,
+          "firmeza_mandibula": 0.5076,
+          "volume_zigomatico": 0.1357,
+          "suavizacao_olheiras": 0.4705,
+          "profundidade_olheiras_envelhecimento": 0.0371,
+          "firmeza_pescoco": 0.4457
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.4119,
@@ -7494,7 +7763,10 @@
           "suavizacao_testa_olhos": 0.5076,
           "atenuacao_sulco_nasolabial": 0.4705,
           "marcacao_vincos_maduros": 0.0414,
-          "suavizacao_pescoco_colo": 0.421
+          "suavizacao_pescoco_colo": 0.421,
+          "vincos_testa_glabela": 0.0386,
+          "pes_de_galinha_intensidade": 0.0343,
+          "sulco_nasolabial_envelhecimento": 0.0414
         },
         "cabelo": {
           "ajuste_volume": 0.0576,
@@ -7693,10 +7965,15 @@
           "reducao_rugas": 0.506,
           "preservacao_poros": 0.8195,
           "correcao_manchas": 0.3869,
-          "ajuste_contorno": 0.2262,
+          "ajuste_contorno": 0.2626,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.0589,
-          "profundidade_sulco_envelhecimento": 0.0482
+          "profundidade_sulco_envelhecimento": 0.0482,
+          "firmeza_mandibula": 0.4881,
+          "volume_zigomatico": 0.1236,
+          "suavizacao_olheiras": 0.4524,
+          "profundidade_olheiras_envelhecimento": 0.0557,
+          "firmeza_pescoco": 0.4286
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.4019,
@@ -7715,7 +7992,10 @@
           "suavizacao_testa_olhos": 0.4881,
           "atenuacao_sulco_nasolabial": 0.4524,
           "marcacao_vincos_maduros": 0.0621,
-          "suavizacao_pescoco_colo": 0.4048
+          "suavizacao_pescoco_colo": 0.4048,
+          "vincos_testa_glabela": 0.0579,
+          "pes_de_galinha_intensidade": 0.0514,
+          "sulco_nasolabial_envelhecimento": 0.0621
         },
         "cabelo": {
           "ajuste_volume": 0.0531,
@@ -7914,10 +8194,15 @@
           "reducao_rugas": 0.4857,
           "preservacao_poros": 0.8171,
           "correcao_manchas": 0.3714,
-          "ajuste_contorno": 0.2171,
+          "ajuste_contorno": 0.2657,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.0786,
-          "profundidade_sulco_envelhecimento": 0.0643
+          "profundidade_sulco_envelhecimento": 0.0643,
+          "firmeza_mandibula": 0.4686,
+          "volume_zigomatico": 0.1114,
+          "suavizacao_olheiras": 0.4343,
+          "profundidade_olheiras_envelhecimento": 0.0743,
+          "firmeza_pescoco": 0.4114
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.3918,
@@ -7936,7 +8221,10 @@
           "suavizacao_testa_olhos": 0.4686,
           "atenuacao_sulco_nasolabial": 0.4343,
           "marcacao_vincos_maduros": 0.0829,
-          "suavizacao_pescoco_colo": 0.3886
+          "suavizacao_pescoco_colo": 0.3886,
+          "vincos_testa_glabela": 0.0771,
+          "pes_de_galinha_intensidade": 0.0686,
+          "sulco_nasolabial_envelhecimento": 0.0829
         },
         "cabelo": {
           "ajuste_volume": 0.0486,
@@ -8135,10 +8423,15 @@
           "reducao_rugas": 0.4655,
           "preservacao_poros": 0.8148,
           "correcao_manchas": 0.356,
-          "ajuste_contorno": 0.2081,
+          "ajuste_contorno": 0.2688,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.0982,
-          "profundidade_sulco_envelhecimento": 0.0804
+          "profundidade_sulco_envelhecimento": 0.0804,
+          "firmeza_mandibula": 0.449,
+          "volume_zigomatico": 0.0993,
+          "suavizacao_olheiras": 0.4162,
+          "profundidade_olheiras_envelhecimento": 0.0929,
+          "firmeza_pescoco": 0.3943
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.3817,
@@ -8157,7 +8450,10 @@
           "suavizacao_testa_olhos": 0.449,
           "atenuacao_sulco_nasolabial": 0.4162,
           "marcacao_vincos_maduros": 0.1036,
-          "suavizacao_pescoco_colo": 0.3724
+          "suavizacao_pescoco_colo": 0.3724,
+          "vincos_testa_glabela": 0.0964,
+          "pes_de_galinha_intensidade": 0.0857,
+          "sulco_nasolabial_envelhecimento": 0.1036
         },
         "cabelo": {
           "ajuste_volume": 0.044,
@@ -8356,10 +8652,15 @@
           "reducao_rugas": 0.4452,
           "preservacao_poros": 0.8124,
           "correcao_manchas": 0.3405,
-          "ajuste_contorno": 0.199,
+          "ajuste_contorno": 0.2719,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.1179,
-          "profundidade_sulco_envelhecimento": 0.0964
+          "profundidade_sulco_envelhecimento": 0.0964,
+          "firmeza_mandibula": 0.4295,
+          "volume_zigomatico": 0.0871,
+          "suavizacao_olheiras": 0.3981,
+          "profundidade_olheiras_envelhecimento": 0.1114,
+          "firmeza_pescoco": 0.3771
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.3716,
@@ -8378,7 +8679,10 @@
           "suavizacao_testa_olhos": 0.4295,
           "atenuacao_sulco_nasolabial": 0.3981,
           "marcacao_vincos_maduros": 0.1243,
-          "suavizacao_pescoco_colo": 0.3562
+          "suavizacao_pescoco_colo": 0.3562,
+          "vincos_testa_glabela": 0.1157,
+          "pes_de_galinha_intensidade": 0.1029,
+          "sulco_nasolabial_envelhecimento": 0.1243
         },
         "cabelo": {
           "ajuste_volume": 0.0395,
@@ -8577,10 +8881,15 @@
           "reducao_rugas": 0.425,
           "preservacao_poros": 0.81,
           "correcao_manchas": 0.325,
-          "ajuste_contorno": 0.19,
+          "ajuste_contorno": 0.275,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.1375,
-          "profundidade_sulco_envelhecimento": 0.1125
+          "profundidade_sulco_envelhecimento": 0.1125,
+          "firmeza_mandibula": 0.41,
+          "volume_zigomatico": 0.075,
+          "suavizacao_olheiras": 0.38,
+          "profundidade_olheiras_envelhecimento": 0.13,
+          "firmeza_pescoco": 0.36
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.3616,
@@ -8599,7 +8908,10 @@
           "suavizacao_testa_olhos": 0.41,
           "atenuacao_sulco_nasolabial": 0.38,
           "marcacao_vincos_maduros": 0.145,
-          "suavizacao_pescoco_colo": 0.34
+          "suavizacao_pescoco_colo": 0.34,
+          "vincos_testa_glabela": 0.135,
+          "pes_de_galinha_intensidade": 0.12,
+          "sulco_nasolabial_envelhecimento": 0.145
         },
         "cabelo": {
           "ajuste_volume": 0.035,
@@ -8798,10 +9110,15 @@
           "reducao_rugas": 0.4048,
           "preservacao_poros": 0.8076,
           "correcao_manchas": 0.3095,
-          "ajuste_contorno": 0.181,
+          "ajuste_contorno": 0.2781,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.1571,
-          "profundidade_sulco_envelhecimento": 0.1286
+          "profundidade_sulco_envelhecimento": 0.1286,
+          "firmeza_mandibula": 0.3905,
+          "volume_zigomatico": 0.0629,
+          "suavizacao_olheiras": 0.3619,
+          "profundidade_olheiras_envelhecimento": 0.1486,
+          "firmeza_pescoco": 0.3429
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.3515,
@@ -8820,7 +9137,10 @@
           "suavizacao_testa_olhos": 0.3905,
           "atenuacao_sulco_nasolabial": 0.3619,
           "marcacao_vincos_maduros": 0.1657,
-          "suavizacao_pescoco_colo": 0.3238
+          "suavizacao_pescoco_colo": 0.3238,
+          "vincos_testa_glabela": 0.1543,
+          "pes_de_galinha_intensidade": 0.1371,
+          "sulco_nasolabial_envelhecimento": 0.1657
         },
         "cabelo": {
           "ajuste_volume": 0.0305,
@@ -9019,10 +9339,15 @@
           "reducao_rugas": 0.3845,
           "preservacao_poros": 0.8052,
           "correcao_manchas": 0.294,
-          "ajuste_contorno": 0.1719,
+          "ajuste_contorno": 0.2812,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.1768,
-          "profundidade_sulco_envelhecimento": 0.1446
+          "profundidade_sulco_envelhecimento": 0.1446,
+          "firmeza_mandibula": 0.371,
+          "volume_zigomatico": 0.0507,
+          "suavizacao_olheiras": 0.3438,
+          "profundidade_olheiras_envelhecimento": 0.1671,
+          "firmeza_pescoco": 0.3257
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.3414,
@@ -9041,7 +9366,10 @@
           "suavizacao_testa_olhos": 0.371,
           "atenuacao_sulco_nasolabial": 0.3438,
           "marcacao_vincos_maduros": 0.1864,
-          "suavizacao_pescoco_colo": 0.3076
+          "suavizacao_pescoco_colo": 0.3076,
+          "vincos_testa_glabela": 0.1736,
+          "pes_de_galinha_intensidade": 0.1543,
+          "sulco_nasolabial_envelhecimento": 0.1864
         },
         "cabelo": {
           "ajuste_volume": 0.026,
@@ -9240,10 +9568,15 @@
           "reducao_rugas": 0.3643,
           "preservacao_poros": 0.8029,
           "correcao_manchas": 0.2786,
-          "ajuste_contorno": 0.1629,
+          "ajuste_contorno": 0.2843,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.1964,
-          "profundidade_sulco_envelhecimento": 0.1607
+          "profundidade_sulco_envelhecimento": 0.1607,
+          "firmeza_mandibula": 0.3514,
+          "volume_zigomatico": 0.0386,
+          "suavizacao_olheiras": 0.3257,
+          "profundidade_olheiras_envelhecimento": 0.1857,
+          "firmeza_pescoco": 0.3086
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.3313,
@@ -9262,7 +9595,10 @@
           "suavizacao_testa_olhos": 0.3514,
           "atenuacao_sulco_nasolabial": 0.3257,
           "marcacao_vincos_maduros": 0.2071,
-          "suavizacao_pescoco_colo": 0.2914
+          "suavizacao_pescoco_colo": 0.2914,
+          "vincos_testa_glabela": 0.1929,
+          "pes_de_galinha_intensidade": 0.1714,
+          "sulco_nasolabial_envelhecimento": 0.2071
         },
         "cabelo": {
           "ajuste_volume": 0.0214,
@@ -9461,10 +9797,15 @@
           "reducao_rugas": 0.344,
           "preservacao_poros": 0.8005,
           "correcao_manchas": 0.2631,
-          "ajuste_contorno": 0.1538,
+          "ajuste_contorno": 0.2874,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.2161,
-          "profundidade_sulco_envelhecimento": 0.1768
+          "profundidade_sulco_envelhecimento": 0.1768,
+          "firmeza_mandibula": 0.3319,
+          "volume_zigomatico": 0.0264,
+          "suavizacao_olheiras": 0.3076,
+          "profundidade_olheiras_envelhecimento": 0.2043,
+          "firmeza_pescoco": 0.2914
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.3213,
@@ -9483,7 +9824,10 @@
           "suavizacao_testa_olhos": 0.3319,
           "atenuacao_sulco_nasolabial": 0.3076,
           "marcacao_vincos_maduros": 0.2279,
-          "suavizacao_pescoco_colo": 0.2752
+          "suavizacao_pescoco_colo": 0.2752,
+          "vincos_testa_glabela": 0.2121,
+          "pes_de_galinha_intensidade": 0.1886,
+          "sulco_nasolabial_envelhecimento": 0.2279
         },
         "cabelo": {
           "ajuste_volume": 0.0169,
@@ -9682,10 +10026,15 @@
           "reducao_rugas": 0.3238,
           "preservacao_poros": 0.7981,
           "correcao_manchas": 0.2476,
-          "ajuste_contorno": 0.1448,
+          "ajuste_contorno": 0.2905,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.2357,
-          "profundidade_sulco_envelhecimento": 0.1929
+          "profundidade_sulco_envelhecimento": 0.1929,
+          "firmeza_mandibula": 0.3124,
+          "volume_zigomatico": 0.0143,
+          "suavizacao_olheiras": 0.2895,
+          "profundidade_olheiras_envelhecimento": 0.2229,
+          "firmeza_pescoco": 0.2743
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.3112,
@@ -9704,7 +10053,10 @@
           "suavizacao_testa_olhos": 0.3124,
           "atenuacao_sulco_nasolabial": 0.2895,
           "marcacao_vincos_maduros": 0.2486,
-          "suavizacao_pescoco_colo": 0.259
+          "suavizacao_pescoco_colo": 0.259,
+          "vincos_testa_glabela": 0.2314,
+          "pes_de_galinha_intensidade": 0.2057,
+          "sulco_nasolabial_envelhecimento": 0.2486
         },
         "cabelo": {
           "ajuste_volume": 0.0124,
@@ -9903,10 +10255,15 @@
           "reducao_rugas": 0.3036,
           "preservacao_poros": 0.7957,
           "correcao_manchas": 0.2321,
-          "ajuste_contorno": 0.1357,
+          "ajuste_contorno": 0.2936,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.2554,
-          "profundidade_sulco_envelhecimento": 0.2089
+          "profundidade_sulco_envelhecimento": 0.2089,
+          "firmeza_mandibula": 0.2929,
+          "volume_zigomatico": 0.0021,
+          "suavizacao_olheiras": 0.2714,
+          "profundidade_olheiras_envelhecimento": 0.2414,
+          "firmeza_pescoco": 0.2571
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.3011,
@@ -9925,7 +10282,10 @@
           "suavizacao_testa_olhos": 0.2929,
           "atenuacao_sulco_nasolabial": 0.2714,
           "marcacao_vincos_maduros": 0.2693,
-          "suavizacao_pescoco_colo": 0.2429
+          "suavizacao_pescoco_colo": 0.2429,
+          "vincos_testa_glabela": 0.2507,
+          "pes_de_galinha_intensidade": 0.2229,
+          "sulco_nasolabial_envelhecimento": 0.2693
         },
         "cabelo": {
           "ajuste_volume": 0.0079,
@@ -10124,10 +10484,15 @@
           "reducao_rugas": 0.2833,
           "preservacao_poros": 0.7933,
           "correcao_manchas": 0.2167,
-          "ajuste_contorno": 0.1267,
+          "ajuste_contorno": 0.2967,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.275,
-          "profundidade_sulco_envelhecimento": 0.225
+          "profundidade_sulco_envelhecimento": 0.225,
+          "firmeza_mandibula": 0.2733,
+          "volume_zigomatico": -0.01,
+          "suavizacao_olheiras": 0.2533,
+          "profundidade_olheiras_envelhecimento": 0.26,
+          "firmeza_pescoco": 0.24
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.291,
@@ -10146,7 +10511,10 @@
           "suavizacao_testa_olhos": 0.2733,
           "atenuacao_sulco_nasolabial": 0.2533,
           "marcacao_vincos_maduros": 0.29,
-          "suavizacao_pescoco_colo": 0.2267
+          "suavizacao_pescoco_colo": 0.2267,
+          "vincos_testa_glabela": 0.27,
+          "pes_de_galinha_intensidade": 0.24,
+          "sulco_nasolabial_envelhecimento": 0.29
         },
         "cabelo": {
           "ajuste_volume": 0.0033,
@@ -10345,10 +10713,15 @@
           "reducao_rugas": 0.2631,
           "preservacao_poros": 0.791,
           "correcao_manchas": 0.2012,
-          "ajuste_contorno": 0.1176,
+          "ajuste_contorno": 0.2998,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.2946,
-          "profundidade_sulco_envelhecimento": 0.2411
+          "profundidade_sulco_envelhecimento": 0.2411,
+          "firmeza_mandibula": 0.2538,
+          "volume_zigomatico": -0.0221,
+          "suavizacao_olheiras": 0.2352,
+          "profundidade_olheiras_envelhecimento": 0.2786,
+          "firmeza_pescoco": 0.2229
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.281,
@@ -10367,7 +10740,10 @@
           "suavizacao_testa_olhos": 0.2538,
           "atenuacao_sulco_nasolabial": 0.2352,
           "marcacao_vincos_maduros": 0.3107,
-          "suavizacao_pescoco_colo": 0.2105
+          "suavizacao_pescoco_colo": 0.2105,
+          "vincos_testa_glabela": 0.2893,
+          "pes_de_galinha_intensidade": 0.2571,
+          "sulco_nasolabial_envelhecimento": 0.3107
         },
         "cabelo": {
           "ajuste_volume": -0.0012,
@@ -10566,10 +10942,15 @@
           "reducao_rugas": 0.2429,
           "preservacao_poros": 0.7886,
           "correcao_manchas": 0.1857,
-          "ajuste_contorno": 0.1086,
+          "ajuste_contorno": 0.3029,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.3143,
-          "profundidade_sulco_envelhecimento": 0.2571
+          "profundidade_sulco_envelhecimento": 0.2571,
+          "firmeza_mandibula": 0.2343,
+          "volume_zigomatico": -0.0343,
+          "suavizacao_olheiras": 0.2171,
+          "profundidade_olheiras_envelhecimento": 0.2971,
+          "firmeza_pescoco": 0.2057
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.2709,
@@ -10588,7 +10969,10 @@
           "suavizacao_testa_olhos": 0.2343,
           "atenuacao_sulco_nasolabial": 0.2171,
           "marcacao_vincos_maduros": 0.3314,
-          "suavizacao_pescoco_colo": 0.1943
+          "suavizacao_pescoco_colo": 0.1943,
+          "vincos_testa_glabela": 0.3086,
+          "pes_de_galinha_intensidade": 0.2743,
+          "sulco_nasolabial_envelhecimento": 0.3314
         },
         "cabelo": {
           "ajuste_volume": -0.0057,
@@ -10787,10 +11171,15 @@
           "reducao_rugas": 0.2226,
           "preservacao_poros": 0.7862,
           "correcao_manchas": 0.1702,
-          "ajuste_contorno": 0.0995,
+          "ajuste_contorno": 0.306,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.3339,
-          "profundidade_sulco_envelhecimento": 0.2732
+          "profundidade_sulco_envelhecimento": 0.2732,
+          "firmeza_mandibula": 0.2148,
+          "volume_zigomatico": -0.0464,
+          "suavizacao_olheiras": 0.199,
+          "profundidade_olheiras_envelhecimento": 0.3157,
+          "firmeza_pescoco": 0.1886
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.2608,
@@ -10809,7 +11198,10 @@
           "suavizacao_testa_olhos": 0.2148,
           "atenuacao_sulco_nasolabial": 0.199,
           "marcacao_vincos_maduros": 0.3521,
-          "suavizacao_pescoco_colo": 0.1781
+          "suavizacao_pescoco_colo": 0.1781,
+          "vincos_testa_glabela": 0.3279,
+          "pes_de_galinha_intensidade": 0.2914,
+          "sulco_nasolabial_envelhecimento": 0.3521
         },
         "cabelo": {
           "ajuste_volume": -0.0102,
@@ -11008,10 +11400,15 @@
           "reducao_rugas": 0.2024,
           "preservacao_poros": 0.7838,
           "correcao_manchas": 0.1548,
-          "ajuste_contorno": 0.0905,
+          "ajuste_contorno": 0.309,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.3536,
-          "profundidade_sulco_envelhecimento": 0.2893
+          "profundidade_sulco_envelhecimento": 0.2893,
+          "firmeza_mandibula": 0.1952,
+          "volume_zigomatico": -0.0586,
+          "suavizacao_olheiras": 0.181,
+          "profundidade_olheiras_envelhecimento": 0.3343,
+          "firmeza_pescoco": 0.1714
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.2507,
@@ -11030,7 +11427,10 @@
           "suavizacao_testa_olhos": 0.1952,
           "atenuacao_sulco_nasolabial": 0.181,
           "marcacao_vincos_maduros": 0.3729,
-          "suavizacao_pescoco_colo": 0.1619
+          "suavizacao_pescoco_colo": 0.1619,
+          "vincos_testa_glabela": 0.3471,
+          "pes_de_galinha_intensidade": 0.3086,
+          "sulco_nasolabial_envelhecimento": 0.3729
         },
         "cabelo": {
           "ajuste_volume": -0.0148,
@@ -11229,10 +11629,15 @@
           "reducao_rugas": 0.1821,
           "preservacao_poros": 0.7814,
           "correcao_manchas": 0.1393,
-          "ajuste_contorno": 0.0814,
+          "ajuste_contorno": 0.3121,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.3732,
-          "profundidade_sulco_envelhecimento": 0.3054
+          "profundidade_sulco_envelhecimento": 0.3054,
+          "firmeza_mandibula": 0.1757,
+          "volume_zigomatico": -0.0707,
+          "suavizacao_olheiras": 0.1629,
+          "profundidade_olheiras_envelhecimento": 0.3529,
+          "firmeza_pescoco": 0.1543
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.2407,
@@ -11251,7 +11656,10 @@
           "suavizacao_testa_olhos": 0.1757,
           "atenuacao_sulco_nasolabial": 0.1629,
           "marcacao_vincos_maduros": 0.3936,
-          "suavizacao_pescoco_colo": 0.1457
+          "suavizacao_pescoco_colo": 0.1457,
+          "vincos_testa_glabela": 0.3664,
+          "pes_de_galinha_intensidade": 0.3257,
+          "sulco_nasolabial_envelhecimento": 0.3936
         },
         "cabelo": {
           "ajuste_volume": -0.0193,
@@ -11450,10 +11858,15 @@
           "reducao_rugas": 0.1619,
           "preservacao_poros": 0.779,
           "correcao_manchas": 0.1238,
-          "ajuste_contorno": 0.0724,
+          "ajuste_contorno": 0.3152,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.3929,
-          "profundidade_sulco_envelhecimento": 0.3214
+          "profundidade_sulco_envelhecimento": 0.3214,
+          "firmeza_mandibula": 0.1562,
+          "volume_zigomatico": -0.0829,
+          "suavizacao_olheiras": 0.1448,
+          "profundidade_olheiras_envelhecimento": 0.3714,
+          "firmeza_pescoco": 0.1371
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.2306,
@@ -11472,7 +11885,10 @@
           "suavizacao_testa_olhos": 0.1562,
           "atenuacao_sulco_nasolabial": 0.1448,
           "marcacao_vincos_maduros": 0.4143,
-          "suavizacao_pescoco_colo": 0.1295
+          "suavizacao_pescoco_colo": 0.1295,
+          "vincos_testa_glabela": 0.3857,
+          "pes_de_galinha_intensidade": 0.3429,
+          "sulco_nasolabial_envelhecimento": 0.4143
         },
         "cabelo": {
           "ajuste_volume": -0.0238,
@@ -11671,10 +12087,15 @@
           "reducao_rugas": 0.1417,
           "preservacao_poros": 0.7767,
           "correcao_manchas": 0.1083,
-          "ajuste_contorno": 0.0633,
+          "ajuste_contorno": 0.3183,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.4125,
-          "profundidade_sulco_envelhecimento": 0.3375
+          "profundidade_sulco_envelhecimento": 0.3375,
+          "firmeza_mandibula": 0.1367,
+          "volume_zigomatico": -0.095,
+          "suavizacao_olheiras": 0.1267,
+          "profundidade_olheiras_envelhecimento": 0.39,
+          "firmeza_pescoco": 0.12
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.2205,
@@ -11693,7 +12114,10 @@
           "suavizacao_testa_olhos": 0.1367,
           "atenuacao_sulco_nasolabial": 0.1267,
           "marcacao_vincos_maduros": 0.435,
-          "suavizacao_pescoco_colo": 0.1133
+          "suavizacao_pescoco_colo": 0.1133,
+          "vincos_testa_glabela": 0.405,
+          "pes_de_galinha_intensidade": 0.36,
+          "sulco_nasolabial_envelhecimento": 0.435
         },
         "cabelo": {
           "ajuste_volume": -0.0283,
@@ -11892,10 +12316,15 @@
           "reducao_rugas": 0.1214,
           "preservacao_poros": 0.7743,
           "correcao_manchas": 0.0929,
-          "ajuste_contorno": 0.0543,
+          "ajuste_contorno": 0.3214,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.4321,
-          "profundidade_sulco_envelhecimento": 0.3536
+          "profundidade_sulco_envelhecimento": 0.3536,
+          "firmeza_mandibula": 0.1171,
+          "volume_zigomatico": -0.1071,
+          "suavizacao_olheiras": 0.1086,
+          "profundidade_olheiras_envelhecimento": 0.4086,
+          "firmeza_pescoco": 0.1029
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.2104,
@@ -11914,7 +12343,10 @@
           "suavizacao_testa_olhos": 0.1171,
           "atenuacao_sulco_nasolabial": 0.1086,
           "marcacao_vincos_maduros": 0.4557,
-          "suavizacao_pescoco_colo": 0.0971
+          "suavizacao_pescoco_colo": 0.0971,
+          "vincos_testa_glabela": 0.4243,
+          "pes_de_galinha_intensidade": 0.3771,
+          "sulco_nasolabial_envelhecimento": 0.4557
         },
         "cabelo": {
           "ajuste_volume": -0.0329,
@@ -12113,10 +12545,15 @@
           "reducao_rugas": 0.1012,
           "preservacao_poros": 0.7719,
           "correcao_manchas": 0.0774,
-          "ajuste_contorno": 0.0452,
+          "ajuste_contorno": 0.3245,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.4518,
-          "profundidade_sulco_envelhecimento": 0.3696
+          "profundidade_sulco_envelhecimento": 0.3696,
+          "firmeza_mandibula": 0.0976,
+          "volume_zigomatico": -0.1193,
+          "suavizacao_olheiras": 0.0905,
+          "profundidade_olheiras_envelhecimento": 0.4271,
+          "firmeza_pescoco": 0.0857
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.2004,
@@ -12135,7 +12572,10 @@
           "suavizacao_testa_olhos": 0.0976,
           "atenuacao_sulco_nasolabial": 0.0905,
           "marcacao_vincos_maduros": 0.4764,
-          "suavizacao_pescoco_colo": 0.081
+          "suavizacao_pescoco_colo": 0.081,
+          "vincos_testa_glabela": 0.4436,
+          "pes_de_galinha_intensidade": 0.3943,
+          "sulco_nasolabial_envelhecimento": 0.4764
         },
         "cabelo": {
           "ajuste_volume": -0.0374,
@@ -12334,10 +12774,15 @@
           "reducao_rugas": 0.081,
           "preservacao_poros": 0.7695,
           "correcao_manchas": 0.0619,
-          "ajuste_contorno": 0.0362,
+          "ajuste_contorno": 0.3276,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.4714,
-          "profundidade_sulco_envelhecimento": 0.3857
+          "profundidade_sulco_envelhecimento": 0.3857,
+          "firmeza_mandibula": 0.0781,
+          "volume_zigomatico": -0.1314,
+          "suavizacao_olheiras": 0.0724,
+          "profundidade_olheiras_envelhecimento": 0.4457,
+          "firmeza_pescoco": 0.0686
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.1903,
@@ -12356,7 +12801,10 @@
           "suavizacao_testa_olhos": 0.0781,
           "atenuacao_sulco_nasolabial": 0.0724,
           "marcacao_vincos_maduros": 0.4971,
-          "suavizacao_pescoco_colo": 0.0648
+          "suavizacao_pescoco_colo": 0.0648,
+          "vincos_testa_glabela": 0.4629,
+          "pes_de_galinha_intensidade": 0.4114,
+          "sulco_nasolabial_envelhecimento": 0.4971
         },
         "cabelo": {
           "ajuste_volume": -0.0419,
@@ -12555,10 +13003,15 @@
           "reducao_rugas": 0.0607,
           "preservacao_poros": 0.7671,
           "correcao_manchas": 0.0464,
-          "ajuste_contorno": 0.0271,
+          "ajuste_contorno": 0.3307,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.4911,
-          "profundidade_sulco_envelhecimento": 0.4018
+          "profundidade_sulco_envelhecimento": 0.4018,
+          "firmeza_mandibula": 0.0586,
+          "volume_zigomatico": -0.1436,
+          "suavizacao_olheiras": 0.0543,
+          "profundidade_olheiras_envelhecimento": 0.4643,
+          "firmeza_pescoco": 0.0514
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.1802,
@@ -12577,7 +13030,10 @@
           "suavizacao_testa_olhos": 0.0586,
           "atenuacao_sulco_nasolabial": 0.0543,
           "marcacao_vincos_maduros": 0.5179,
-          "suavizacao_pescoco_colo": 0.0486
+          "suavizacao_pescoco_colo": 0.0486,
+          "vincos_testa_glabela": 0.4821,
+          "pes_de_galinha_intensidade": 0.4286,
+          "sulco_nasolabial_envelhecimento": 0.5179
         },
         "cabelo": {
           "ajuste_volume": -0.0464,
@@ -12776,10 +13232,15 @@
           "reducao_rugas": 0.0425,
           "preservacao_poros": 0.765,
           "correcao_manchas": 0.0325,
-          "ajuste_contorno": 0.019,
+          "ajuste_contorno": 0.3347,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.5107,
-          "profundidade_sulco_envelhecimento": 0.4179
+          "profundidade_sulco_envelhecimento": 0.4179,
+          "firmeza_mandibula": 0.041,
+          "volume_zigomatico": -0.1551,
+          "suavizacao_olheiras": 0.038,
+          "profundidade_olheiras_envelhecimento": 0.4829,
+          "firmeza_pescoco": 0.036
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.1716,
@@ -12798,7 +13259,10 @@
           "suavizacao_testa_olhos": 0.041,
           "atenuacao_sulco_nasolabial": 0.038,
           "marcacao_vincos_maduros": 0.5386,
-          "suavizacao_pescoco_colo": 0.034
+          "suavizacao_pescoco_colo": 0.034,
+          "vincos_testa_glabela": 0.5014,
+          "pes_de_galinha_intensidade": 0.4457,
+          "sulco_nasolabial_envelhecimento": 0.5386
         },
         "cabelo": {
           "ajuste_volume": -0.0507,
@@ -12997,10 +13461,15 @@
           "reducao_rugas": 0.0425,
           "preservacao_poros": 0.765,
           "correcao_manchas": 0.0325,
-          "ajuste_contorno": 0.019,
+          "ajuste_contorno": 0.3469,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.5304,
-          "profundidade_sulco_envelhecimento": 0.4339
+          "profundidade_sulco_envelhecimento": 0.4339,
+          "firmeza_mandibula": 0.041,
+          "volume_zigomatico": -0.1616,
+          "suavizacao_olheiras": 0.038,
+          "profundidade_olheiras_envelhecimento": 0.5014,
+          "firmeza_pescoco": 0.036
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.1763,
@@ -13019,7 +13488,10 @@
           "suavizacao_testa_olhos": 0.041,
           "atenuacao_sulco_nasolabial": 0.038,
           "marcacao_vincos_maduros": 0.5593,
-          "suavizacao_pescoco_colo": 0.034
+          "suavizacao_pescoco_colo": 0.034,
+          "vincos_testa_glabela": 0.5207,
+          "pes_de_galinha_intensidade": 0.4629,
+          "sulco_nasolabial_envelhecimento": 0.5593
         },
         "cabelo": {
           "ajuste_volume": -0.0529,
@@ -13218,10 +13690,15 @@
           "reducao_rugas": 0.0425,
           "preservacao_poros": 0.765,
           "correcao_manchas": 0.0325,
-          "ajuste_contorno": 0.019,
+          "ajuste_contorno": 0.359,
           "preservacao_expressao": 0.88,
           "acentuacao_vincos_envelhecimento": 0.55,
-          "profundidade_sulco_envelhecimento": 0.45
+          "profundidade_sulco_envelhecimento": 0.45,
+          "firmeza_mandibula": 0.041,
+          "volume_zigomatico": -0.168,
+          "suavizacao_olheiras": 0.038,
+          "profundidade_olheiras_envelhecimento": 0.52,
+          "firmeza_pescoco": 0.036
         },
         "reconstrucao_pele": {
           "uniformizacao_tom": 0.181,
@@ -13240,7 +13717,10 @@
           "suavizacao_testa_olhos": 0.041,
           "atenuacao_sulco_nasolabial": 0.038,
           "marcacao_vincos_maduros": 0.58,
-          "suavizacao_pescoco_colo": 0.034
+          "suavizacao_pescoco_colo": 0.034,
+          "vincos_testa_glabela": 0.54,
+          "pes_de_galinha_intensidade": 0.48,
+          "sulco_nasolabial_envelhecimento": 0.58
         },
         "cabelo": {
           "ajuste_volume": -0.055,

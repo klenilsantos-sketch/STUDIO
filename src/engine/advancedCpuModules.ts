@@ -184,6 +184,7 @@ export function executarRejuvenescimentoFacialWeb(
   }
 
   const lum = rgbToLuminancia(data, w, h);
+  const mediaMacro = desfoqueCaixaSeparavel(lum, w, h, Math.max(5, Math.round(Math.min(w, h) * 0.025)));
   const mediaLarga = desfoqueCaixaSeparavel(lum, w, h, Math.max(3, Math.round(Math.min(w, h) * 0.012)));
   const mediaMedia = desfoqueCaixaSeparavel(lum, w, h, 2);
 
@@ -216,7 +217,9 @@ export function executarRejuvenescimentoFacialWeb(
     // Preserva áreas de muito alto contraste local (cílios, pupilas, bordas nítidas de lábios)
     const p = i * 4;
     const altaFreq = lum[i] - mediaMedia[i];
+    const mediaFreq = mediaMedia[i] - mediaLarga[i];
     const sulcoNegativo = Math.max(0, mediaLarga[i] - lum[i]);
+    const sombraMacro = Math.max(0, mediaMacro[i] - mediaLarga[i]);
     const ehBordaForte = Math.abs(altaFreq) > 26;
     const pesoPele = Math.max(0.25, skinMap[i]);
     const peso = pesoMasc * (1 - prot) * pesoPele * (ehBordaForte ? 0.15 : 1.0);
@@ -228,18 +231,20 @@ export function executarRejuvenescimentoFacialWeb(
 
     if (direcao === 'envelhecimento') {
       const escurecSulco = Math.min(18, sulcoNegativo * fSulcoEnv * 0.55) * peso;
+      const realceMedia = mediaFreq * fVincosEnv * 0.18 * peso;
       const realcePoro = altaFreq * fVincosEnv * 0.38 * peso;
-      rNovo = data[p] - escurecSulco * 0.95 + realcePoro;
-      gNovo = data[p + 1] - escurecSulco + realcePoro;
-      bNovo = data[p + 2] - escurecSulco * 1.05 + realcePoro;
+      rNovo = data[p] - escurecSulco * 0.95 + realceMedia + realcePoro;
+      gNovo = data[p + 1] - escurecSulco + realceMedia + realcePoro;
+      bNovo = data[p + 2] - escurecSulco * 1.05 + realceMedia + realcePoro;
     } else {
-      // Atenuação de sulcos de rugas mantendo microporos de alta frequência
+      // Atenuação de sulcos e macro-sombras mantendo microporos de alta frequência
       const ganhoSulco = Math.min(28, sulcoNegativo * fRugas * 0.65) * peso;
+      const alivioMacro = Math.min(10, sombraMacro * fManchas * 0.35) * peso;
       const misturaTom = fManchas * 0.42 * peso;
       const detalhePoros = altaFreq * (fPoros - 1.0) * 0.25 * peso;
-      rNovo = data[p] * (1 - misturaTom) + rSuave[i] * misturaTom + ganhoSulco + detalhePoros;
-      gNovo = data[p + 1] * (1 - misturaTom) + gSuave[i] * misturaTom + ganhoSulco + detalhePoros;
-      bNovo = data[p + 2] * (1 - misturaTom) + bSuave[i] * misturaTom + ganhoSulco + detalhePoros;
+      rNovo = data[p] * (1 - misturaTom) + rSuave[i] * misturaTom + ganhoSulco + alivioMacro + detalhePoros;
+      gNovo = data[p + 1] * (1 - misturaTom) + gSuave[i] * misturaTom + ganhoSulco + alivioMacro + detalhePoros;
+      bNovo = data[p + 2] * (1 - misturaTom) + bSuave[i] * misturaTom + ganhoSulco + alivioMacro + detalhePoros;
     }
 
     const rOut = clampByte(rNovo);

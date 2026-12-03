@@ -395,13 +395,47 @@ async function startServer() {
     }
   });
 
-  // Gerenciamento dos MOTORES DE TRANSFORMAÇÃO
+  // Gerenciamento dos MOTORES DE TRANSFORMAÇÃO e Perfil CPU Android
   app.get('/api/engines', async (_req, res) => {
     try {
       const result = await runPythonBridge('listar_motores');
       res.json(result);
     } catch (error) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Erro ao consultar motores' });
+    }
+  });
+
+  app.put('/api/engines/cpu-profile', async (req, res) => {
+    try {
+      const {
+        perfil_id,
+        max_lado_trabalho_px,
+        tamanho_bloco_px,
+        num_threads_cpu,
+        liberar_buffers_intermediarios,
+      } = req.body || {};
+      const result = await runPythonBridge('salvar_perfil_cpu', {
+        perfil_id: String(perfil_id || 'equilibrado_cpu'),
+        max_lado_trabalho_px,
+        tamanho_bloco_px,
+        num_threads_cpu,
+        liberar_buffers_intermediarios,
+      });
+      res.json({ perfil_cpu_android: result });
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : 'Erro ao salvar perfil CPU' });
+    }
+  });
+
+  app.post('/api/engines/cpu-profile/test', async (req, res) => {
+    try {
+      const { perfil_id } = req.body || {};
+      const result = await runPythonBridge('testar_otimizacao_cpu', {
+        perfil_id: perfil_id ? String(perfil_id) : undefined,
+      });
+      res.json(result);
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : 'Erro ao testar otimização CPU' });
     }
   });
 

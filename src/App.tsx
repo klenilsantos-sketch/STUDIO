@@ -5,6 +5,7 @@ import {
   SAMPLE_PHOTOS,
   criarEstadoInicialMascaras,
 } from './data/anatomicalCatalog';
+import { executarMotorGeometricoNavegador } from './engine/browserCpuEngine';
 import { StudioWorkspace } from './components/StudioWorkspace';
 import { ReportsPanel } from './components/ReportsPanel';
 import { HistoryPanel } from './components/HistoryPanel';
@@ -12,6 +13,7 @@ import { CustomizationCenterPanel } from './components/CustomizationCenterPanel'
 import { SettingsPanel } from './components/SettingsPanel';
 import type {
   AgeProfile,
+  CpuProfileConfig,
   CustomFunctionRecord,
   EngineModuleConfig,
   ErrorReport,
@@ -100,6 +102,8 @@ export default function App() {
   const [historyItems, setHistoryItems] = useState<HistoryConfigItem[]>([]);
   const [customFunctions, setCustomFunctions] = useState<CustomFunctionRecord[]>([]);
   const [enginesConfig, setEnginesConfig] = useState<Record<string, EngineModuleConfig>>({});
+  const [cpuProfileConfig, setCpuProfileConfig] = useState<CpuProfileConfig | null>(null);
+  const [availableCpuProfiles, setAvailableCpuProfiles] = useState<Record<string, CpuProfileConfig>>({});
   const [requestedCustomFile, setRequestedCustomFile] = useState<string | null>(null);
 
   // Sincronizar tema automático do sistema
@@ -154,6 +158,8 @@ export default function App() {
       if (histData.items) setHistoryItems(histData.items);
       if (fnData.functions) setCustomFunctions(fnData.functions);
       if (engData.motores) setEnginesConfig(engData.motores);
+      if (engData.perfil_cpu_android) setCpuProfileConfig(engData.perfil_cpu_android);
+      if (engData.perfis_cpu_disponiveis) setAvailableCpuProfiles(engData.perfis_cpu_disponiveis);
     } catch {
       // Mantém estado local se servidor ainda estiver iniciando
     }
@@ -652,13 +658,56 @@ export default function App() {
             intensidade_global: intensidadeGlobal,
             interpolacao: interpolacaoModo,
             postura: posture,
-            engines_config: enginesConfig,
+            perfil_cpu: cpuProfileConfig?.id,
+            engines_config: {
+              ...enginesConfig,
+              ...(cpuProfileConfig ? { perfil_cpu_android: cpuProfileConfig } : {}),
+            },
             detectar_mediapipe: true,
           },
         }),
       });
 
       const res = await response.json();
+      const pythonMissingLibs =
+        (!response.ok || !res.sucesso) &&
+        /Pillow|PIL|NumPy|OpenCV|MediaPipe|não está instalado|não disponível/i.test(
+          String(res.error || res.relatorio_erro?.causa_identificada || ''),
+        );
+
+      if (pythonMissingLibs) {
+        setProgressText('Executando motor geométrico CPU local no navegador...');
+        const browserRes = await executarMotorGeometricoNavegador({
+          imageElement,
+          sourceAge,
+          targetAge,
+          profile,
+          sourceProfile: sourceAge !== null ? profiles[String(sourceAge)] : undefined,
+          masks: Object.values(masks),
+          joints,
+          intensidadeGlobal,
+          enginesConfig,
+          cpuProfile: cpuProfileConfig,
+          onProgress: (pct, etapa) => {
+            setProgressPct(pct);
+            setProgressText(etapa);
+          },
+        });
+        setProgressPct(100);
+        setTechnicalReport(browserRes.relatorioTecnico);
+        setErrorReport(browserRes.relatorioErro);
+        if (browserRes.sucesso && browserRes.dataUrl) {
+          setResultDataUrl(browserRes.dataUrl);
+          setCanSaveHistory(true);
+          const ms = browserRes.relatorioTecnico?.tempo_processamento_ms ?? 0;
+          setStatusMessage(`Imagem gerada em ${ms} ms pelo motor CPU local (navegador).`);
+        } else {
+          setCanSaveHistory(false);
+          setStatusMessage('Erro durante o processamento CPU. Consulte a aba Relatórios.');
+        }
+        return;
+      }
+
       if (!response.ok && !res.relatorio_erro) {
         throw new Error(res.error || 'Falha ao processar imagem no motor Python.');
       }
@@ -943,6 +992,8 @@ export default function App() {
             selectedAgeInitial={targetAge}
             customFunctions={customFunctions}
             enginesConfig={enginesConfig}
+            cpuProfile={cpuProfileConfig}
+            availableCpuProfiles={availableCpuProfiles}
             onProfileUpdated={(age, prof) => {
               setProfiles((prev) => ({ ...prev, [String(age)]: prof }));
             }}

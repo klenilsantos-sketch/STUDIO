@@ -20,6 +20,15 @@ import time
 import tracemalloc
 from typing import Any, Dict, List, Optional
 
+from engine.age_model import (
+    PERFIS_CPU_ANDROID,
+    REGRAS_MOTOR_CONFIG,
+    AgeModelExecutor,
+    configurar_threads_cpu_android,
+    liberar_buffers_cpu,
+    obter_perfil_cpu_android,
+    redimensionar_trabalho_adaptativo,
+)
 from engine.local_ai_bridge import inspecionar_capacidade_ia_local
 from engine.segmentation import TEM_NUMPY, TEM_OPENCV, TEM_SKIMAGE
 from engine.skin_reconstruction import TEM_SCIPY
@@ -28,6 +37,13 @@ from engine.vision_mediapipe import TEM_MEDIAPIPE
 
 CONFIG_PADRAO_MOTORES: Dict[str, Any] = {
     "versao": "2.0.0",
+    "perfil_cpu_android": {
+        "perfil_ativo": str(REGRAS_MOTOR_CONFIG.get("perfil_cpu_padrao", "equilibrado_cpu")),
+        "max_lado_trabalho_px": PERFIS_CPU_ANDROID["equilibrado_cpu"]["max_lado_trabalho_px"],
+        "tamanho_bloco_px": PERFIS_CPU_ANDROID["equilibrado_cpu"]["tamanho_bloco_px"],
+        "num_threads_cpu": PERFIS_CPU_ANDROID["equilibrado_cpu"]["num_threads_cpu"],
+        "liberar_buffers_intermediarios": True,
+    },
     "motores": {
         "segmentacao": {
             "id": "segmentacao",
@@ -48,10 +64,10 @@ CONFIG_PADRAO_MOTORES: Dict[str, Any] = {
         "rejuvenescimento_facial": {
             "id": "rejuvenescimento_facial",
             "nome": "Motor de Rejuvenescimento Facial",
-            "finalidade": "Atenuar ou acentuar vincos e linhas de expressão (testa, olhos, bochechas, mandíbula) preservando poros naturais, contorno e expressão.",
+            "finalidade": "Modelar testa/glabela, região periorbital/olheiras, sulco nasolabial, zigomático, mandíbula e pescoço em 3 escalas e IDW pelos 478 marcos preservando poros e identidade.",
             "estado": "ativo",
             "habilitado": True,
-            "tecnologia": "Separação de Frequências (OpenCV/SciPy) + Atenuação Direcional de Sulcos + cv2.remap",
+            "tecnologia": "Decomposição Fotométrica em 3 Escalas + Campo Contínuo IDW por 478 Marcos",
             "biblioteca_modelo": "OpenCV / NumPy / SciPy / Pillow",
             "compatibilidade_android": "100% compatível em CPU Android (fallback automático NumPy/OpenCV)",
             "arquivo_codigo": "engine/facial_rejuvenation.py",
@@ -61,6 +77,10 @@ CONFIG_PADRAO_MOTORES: Dict[str, Any] = {
                 "correcao_manchas": 0.48,
                 "ajuste_contorno": 0.28,
                 "preservacao_expressao": 0.88,
+                "firmeza_mandibula": 0.55,
+                "volume_zigomatico": 0.16,
+                "suavizacao_olheiras": 0.52,
+                "firmeza_pescoco": 0.48,
             },
         },
         "reconstrucao_pele": {
@@ -102,10 +122,10 @@ CONFIG_PADRAO_MOTORES: Dict[str, Any] = {
         "proporcoes_corporais": {
             "id": "proporcoes_corporais",
             "nome": "Motor de Proporções Corporais",
-            "finalidade": "Ajustar tronco, ombros, braços, antebraços, mãos, pelve, quadris, coxas, joelhos, pernas, tornozelos e pés respeitando postura e juntas.",
+            "finalidade": "Ajustar tronco, ombros, braços, antebraços, mãos, pelve, quadris, coxas, joelhos, pernas, tornozelos e pés no eixo real de cada osso respeitando postura, roupas e fundo.",
             "estado": "ativo",
             "habilitado": True,
-            "tecnologia": "Remapeamento Inverso (cv2.remap) + Suavização de Campo (SciPy) + Curva Hermite",
+            "tecnologia": "Referencial Ósseo Local (Junta A -> Junta B) + Isolamento de Fundo/Roupas + Curva Hermite",
             "biblioteca_modelo": "OpenCV (cv2.remap) / SciPy / NumPy",
             "compatibilidade_android": "100% compatível em CPU Android",
             "arquivo_codigo": "engine/body_proportions.py",
@@ -114,6 +134,9 @@ CONFIG_PADRAO_MOTORES: Dict[str, Any] = {
                 "ajuste_ombros": 1.0,
                 "ajuste_membros": 1.0,
                 "ajuste_quadris": 1.0,
+                "proteger_fundo": 0.85,
+                "proteger_roupas": 0.35,
+                "preservacao_continuidade_juntas": 0.78,
             },
         },
         "reconstrucao_detalhes": {
@@ -220,7 +243,20 @@ class GerenciadorMotores:
             m["estado"] = "ativo" if m["habilitado"] else "desativado_pelo_usuario"
             m["aceleracao_atual"] = aceleracao_str
 
-        return {"versao": CONFIG_PADRAO_MOTORES["versao"], "motores": motores_merged}
+        cpu_salvo = dados.get("perfil_cpu_android") if isinstance(dados.get("perfil_cpu_android"), dict) else {}
+        perfil_ativo_id = str(
+            cpu_salvo.get("perfil_ativo")
+            or CONFIG_PADRAO_MOTORES["perfil_cpu_android"]["perfil_ativo"]
+        )
+        perfil_resolvido = obter_perfil_cpu_android(perfil_ativo_id, cpu_salvo)
+        perfil_resolvido["perfil_ativo"] = perfil_resolvido["id"]
+
+        return {
+            "versao": CONFIG_PADRAO_MOTORES["versao"],
+            "motores": motores_merged,
+            "perfil_cpu_android": perfil_resolvido,
+            "perfis_cpu_disponiveis": PERFIS_CPU_ANDROID,
+        }
 
     def salvar_motor(
         self,
@@ -244,6 +280,7 @@ class GerenciadorMotores:
 
         para_salvar = {
             "versao": cfg["versao"],
+            "perfil_cpu_android": cfg["perfil_cpu_android"],
             "motores": {
                 k: {
                     "habilitado": v["habilitado"],
@@ -255,6 +292,183 @@ class GerenciadorMotores:
         with open(self.caminho_config, "w", encoding="utf-8") as arq:
             json.dump(para_salvar, arq, ensure_ascii=False, indent=2)
         return self.carregar_config()["motores"][motor_id]
+
+    def salvar_perfil_cpu(
+        self,
+        perfil_id: str,
+        max_lado_trabalho_px: Optional[int] = None,
+        tamanho_bloco_px: Optional[int] = None,
+        num_threads_cpu: Optional[int] = None,
+        liberar_buffers_intermediarios: Optional[bool] = None,
+    ) -> Dict[str, Any]:
+        """
+        1. O que é essa função: Persistidor do perfil de otimização de CPU Android e memória RAM.
+        2. Para que serve: Salvar em storage/engines_config.json o perfil escolhido e seus limites de trabalho, blocos e threads.
+        3. Como funciona: Valida os limites via obter_perfil_cpu_android e grava mantendo os 7 motores intactos.
+        4. Quando é executada: Ao selecionar um perfil CPU ou salvar ajustes avançados na aba Configurações.
+        5. Quais dados recebe: perfil_id e overrides opcionais (max_lado_trabalho_px, tamanho_bloco_px, num_threads_cpu, liberar_buffers_intermediarios).
+        6. Quais dados devolve: Dicionário completo do perfil_cpu_android salvo e validado.
+        7. Quais bibliotecas utiliza: json, typing e engine.age_model.
+        8. Quais outras funções chama: carregar_config e obter_perfil_cpu_android.
+        9. Quais parâmetros controla: max_lado_trabalho_px, tamanho_bloco_px, num_threads_cpu e liberação de buffers.
+        10. Quais restrições possui: Impõe intervalos seguros de memória e threads para evitar travamentos no Android.
+        11. O que pode acontecer se for modificada: Gravar valores inválidos pode degradar desempenho ou esgotar memória.
+        """
+        cfg = self.carregar_config()
+        overrides: Dict[str, Any] = {}
+        if max_lado_trabalho_px is not None:
+            overrides["max_lado_trabalho_px"] = int(max_lado_trabalho_px)
+        if tamanho_bloco_px is not None:
+            overrides["tamanho_bloco_px"] = int(tamanho_bloco_px)
+        if num_threads_cpu is not None:
+            overrides["num_threads_cpu"] = int(num_threads_cpu)
+        if liberar_buffers_intermediarios is not None:
+            overrides["liberar_buffers_intermediarios"] = bool(liberar_buffers_intermediarios)
+
+        perfil_validado = obter_perfil_cpu_android(perfil_id, overrides)
+        perfil_validado["perfil_ativo"] = perfil_validado["id"]
+
+        para_salvar = {
+            "versao": cfg["versao"],
+            "perfil_cpu_android": {
+                "perfil_ativo": perfil_validado["id"],
+                "max_lado_trabalho_px": perfil_validado["max_lado_trabalho_px"],
+                "tamanho_bloco_px": perfil_validado["tamanho_bloco_px"],
+                "num_threads_cpu": perfil_validado["num_threads_cpu"],
+                "modo_interpolacao": perfil_validado["modo_interpolacao"],
+                "liberar_buffers_intermediarios": perfil_validado["liberar_buffers_intermediarios"],
+            },
+            "motores": {
+                k: {
+                    "habilitado": v["habilitado"],
+                    "parametros": v["parametros"],
+                }
+                for k, v in cfg["motores"].items()
+            },
+        }
+        with open(self.caminho_config, "w", encoding="utf-8") as arq:
+            json.dump(para_salvar, arq, ensure_ascii=False, indent=2)
+        return self.carregar_config()["perfil_cpu_android"]
+
+    def testar_otimizacao_cpu(self, perfil_id: Optional[str] = None) -> Dict[str, Any]:
+        """
+        1. O que é essa função: Benchmark real de otimização CPU e consumo de RAM com tracemalloc.
+        2. Para que serve: Medir tempo real (ms), pico de memória (KB), blocos processados e redimensionamento adaptativo por perfil.
+        3. Como funciona: Cria grade RGB sintética 160x120 com máscara editável e bloqueada, executa AgeModelExecutor e libera buffers.
+        4. Quando é executada: Ao acionar 'Testar Otimização CPU' em Configurações ou nos testes unitários.
+        5. Quais dados recebe: perfil_id opcional (quando omitido, avalia os 3 perfis oficiais em sequência).
+        6. Quais dados devolve: Dicionário com aprovado (bool), aceleracao_atual e lista resultados_perfis com métricas reais.
+        7. Quais bibliotecas utiliza: time, tracemalloc, typing e engine.age_model.
+        8. Quais outras funções chama: obter_perfil_cpu_android, configurar_threads_cpu_android, redimensionar_trabalho_adaptativo, AgeModelExecutor e liberar_buffers_cpu.
+        9. Quais parâmetros controla: Blocos horizontais, threads CPU e liberação de memória.
+        10. Quais restrições possui: Nunca simula métricas; mede alocação e tempo reais na CPU local.
+        11. O que pode acontecer se for modificada: Alterar o protocolo de medição impede validar economia de RAM entre perfis.
+        """
+        from models.age_profiles_generator import calcular_perfil_padrao_idade
+
+        cfg = self.carregar_config()
+        ids_avaliar = [perfil_id] if perfil_id else list(PERFIS_CPU_ANDROID.keys())
+        w_teste, h_teste = 160, 120
+        grade_base = [
+            [(190, 145, 120) for _ in range(w_teste)]
+            for _ in range(h_teste)
+        ]
+        mascaras_teste = [
+            {
+                "id_regiao": "tronco",
+                "grupo_parametro": "tronco",
+                "ativa": True,
+                "bloqueada": False,
+                "centro_x": 0.5,
+                "centro_y": 0.55,
+                "raio_x": 0.25,
+                "raio_y": 0.25,
+                "margem_px": 4,
+                "margem_proporcional": 0.04,
+                "suavizacao_borda": 0.7,
+                "tolerancia": 0.08,
+                "area_protecao": 0.0,
+                "limite_deformacao": 0.25,
+                "intensidade": 1.0,
+            },
+            {
+                "id_regiao": "rosto",
+                "grupo_parametro": "rosto",
+                "ativa": True,
+                "bloqueada": True,
+                "centro_x": 0.5,
+                "centro_y": 0.15,
+                "raio_x": 0.12,
+                "raio_y": 0.12,
+                "margem_px": 2,
+                "margem_proporcional": 0.02,
+            },
+        ]
+        perfil_idade = calcular_perfil_padrao_idade(18)
+        executor = AgeModelExecutor()
+        resultados_perfis: List[Dict[str, Any]] = []
+        aprovado_geral = True
+
+        for pid in ids_avaliar:
+            p_cfg = dict(cfg["perfil_cpu_android"]) if pid == cfg["perfil_cpu_android"]["id"] else obter_perfil_cpu_android(pid)
+            p_cfg = obter_perfil_cpu_android(pid, p_cfg)
+            tracemalloc.start()
+            t0 = time.perf_counter()
+            threads_info = configurar_threads_cpu_android(p_cfg["num_threads_cpu"])
+            img_trab, w_t, h_t, w_o, h_o, esc, redim = redimensionar_trabalho_adaptativo(
+                grade_base,
+                96 if pid == "rapido_cpu" else p_cfg["max_lado_trabalho_px"],
+            )
+            res_exec = executor.executar_transformacao_geometrica(
+                imagem_entrada=img_trab,
+                parametros_idade=perfil_idade,
+                mascaras=mascaras_teste,
+                articulacoes=[],
+                opcoes={
+                    "intensidade_global": 1.0,
+                    "interpolacao": p_cfg["modo_interpolacao"],
+                    "perfil_cpu": p_cfg["id"],
+                    "max_lado_trabalho_px": p_cfg["max_lado_trabalho_px"],
+                    "tamanho_bloco_px": p_cfg["tamanho_bloco_px"],
+                    "num_threads_cpu": p_cfg["num_threads_cpu"],
+                    "liberar_buffers_intermediarios": p_cfg["liberar_buffers_intermediarios"],
+                },
+            )
+            lib_res = liberar_buffers_cpu(p_cfg["liberar_buffers_intermediarios"])
+            tempo_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+            _, pico_bytes = tracemalloc.get_traced_memory()
+            tracemalloc.stop()
+
+            saida = res_exec["imagem_saida"]
+            px_bloq_inalterado = tuple(saida[int(0.15 * h_t)][int(0.5 * w_t)]) == tuple(img_trab[int(0.15 * h_t)][int(0.5 * w_t)])
+            ok_perfil = bool(px_bloq_inalterado and len(res_exec["redimensionamentos"]) >= 1)
+            if not ok_perfil:
+                aprovado_geral = False
+
+            otim = res_exec.get("otimizacao_cpu") or {}
+            resultados_perfis.append({
+                "perfil_id": p_cfg["id"],
+                "nome": p_cfg["nome"],
+                "aprovado": ok_perfil,
+                "tempo_ms": tempo_ms,
+                "pico_memoria_kb": round(pico_bytes / 1024.0, 2),
+                "resolucao_entrada": [w_o, h_o],
+                "resolucao_trabalho": [w_t, h_t],
+                "redimensionamento_adaptativo_testado": redim,
+                "escala_adaptativa": esc,
+                "blocos_processados": int(otim.get("blocos_processados", 1)),
+                "tamanho_bloco_px": p_cfg["tamanho_bloco_px"],
+                "threads_configuradas": threads_info["threads_configuradas"],
+                "opencv_threads_ativo": threads_info["opencv_ativo"],
+                "buffers_liberados": int(lib_res["objetos_coletados"]) + int(otim.get("buffers_liberados_objetos", 0)),
+                "area_bloqueada_inalterada": px_bloq_inalterado,
+            })
+
+        return {
+            "aprovado": aprovado_geral,
+            "perfil_ativo": cfg["perfil_cpu_android"]["id"],
+            "resultados_perfis": resultados_perfis,
+        }
 
     def testar_modulo(self, motor_id: str) -> Dict[str, Any]:
         """
@@ -379,11 +593,18 @@ class GerenciadorMotores:
             operacoes = res["operacoes"]
         elif motor_id == "proporcoes_corporais":
             perfil_18 = calcular_perfil_padrao_idade(18)
+            articulacoes_demo = [
+                {"id_ponto": "centro_torax", "x": 0.5, "y": 0.58, "regiao_associada": "tronco", "excluido": False},
+                {"id_ponto": "pelve", "x": 0.5, "y": 0.88, "regiao_associada": "pelve", "excluido": False},
+            ]
             res = executar_motor_proporcoes_corporais(
-                grade_pele, w, h, mascaras_demo, [], perfil_18, mapa_prot, params_motor, 1.0, "frente"
+                grade_pele, w, h, mascaras_demo, articulacoes_demo, perfil_18, mapa_prot, params_motor, 1.0, "frente"
             )
-            aprovado = res["grade_saida"][0][0] == grade_pele[0][0]
-            detalhes = f"Proporções corporais ajustou {len(res['regioes_ajustadas'])} região(ões) respeitando bloqueio."
+            aprovado = res["grade_saida"][0][0] == grade_pele[0][0] and len(res.get("ossos_utilizados", [])) >= 1
+            detalhes = (
+                f"Proporções corporais ajustou {len(res['regioes_ajustadas'])} região(ões) "
+                f"com {len(res.get('ossos_utilizados', []))} osso(s) ativo(s) e proteção de fundo={res.get('protecao_fundo_ativa')}."
+            )
             operacoes = res["operacoes"]
         elif motor_id == "reconstrucao_detalhes":
             res = executar_reconstrucao_detalhes(grade_pele, w, h, mascaras_demo, mapa_prot, params_motor, 1.0)

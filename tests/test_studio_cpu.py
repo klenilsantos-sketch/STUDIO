@@ -1235,6 +1235,464 @@ class TestStudioAndroidCpu(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, msg=proc.stderr)
             self.assertEqual(_json.loads(proc.stdout.strip())["val"], 0.1235)
 
+    def test_31_otimizacao_cpu_perfis_blocos_threads_e_memoria(self) -> None:
+        from app.function_catalog import CatalogoFuncionalCompleto
+        from engine.age_model import (
+            PERFIS_CPU_ANDROID,
+            configurar_threads_cpu_android,
+            liberar_buffers_cpu,
+            obter_perfil_cpu_android,
+            redimensionar_trabalho_adaptativo,
+        )
+
+        # 1. Valida resolução dos 3 perfis oficiais + threads + liberação de buffers
+        for pid in ("rapido_cpu", "equilibrado_cpu", "alta_fidelidade_cpu"):
+            self.assertIn(pid, PERFIS_CPU_ANDROID)
+            p = obter_perfil_cpu_android(pid)
+            self.assertEqual(p["id"], pid)
+            thr = configurar_threads_cpu_android(p["num_threads_cpu"])
+            self.assertGreaterEqual(thr["threads_configuradas"], 1)
+            self.assertLessEqual(thr["threads_configuradas"], 8)
+        lib = liberar_buffers_cpu(True)
+        self.assertTrue(lib["executado"])
+
+        # 2. Valida redimensionamento adaptativo proporcional (800x600 -> 720x540)
+        grade_800 = [[(180, 140, 120) for _ in range(800)] for _ in range(600)]
+        img_redim, w_t, h_t, w_o, h_o, esc, foi_redim = redimensionar_trabalho_adaptativo(grade_800, 720)
+        self.assertTrue(foi_redim)
+        self.assertEqual((w_o, h_o), (800, 600))
+        self.assertEqual((w_t, h_t), (720, 540))
+        self.assertAlmostEqual(esc, 0.9, places=3)
+        self.assertEqual(len(img_redim), 540)
+        self.assertEqual(len(img_redim[0]), 720)
+        del grade_800, img_redim
+
+        # 3. Executa generate_age_image com grade 160x120 e teto max_lado_trabalho_px=128 + blocos de 64px
+        w, h = 160, 120
+        grade_160 = [[(205, 155, 130) for _ in range(w)] for _ in range(h)]
+        for x in range(50, 110):
+            grade_160[35][x] = (140, 102, 85)
+
+        ger_m = GerenciadorMascaras(w, h)
+        ger_m.aplicar_traco_pincel("pele_rosto", 0.5, 0.35, "pincel_criacao", 18)
+        ger_m.aplicar_traco_pincel("tronco", 0.5, 0.65, "pincel_criacao", 22)
+        ger_m.configurar_protecao_e_margens("braco_esquerdo", bloqueada=True, margem_px=2)
+        ger_m.mascaras["braco_esquerdo"].centro_x = 0.08
+        ger_m.mascaras["braco_esquerdo"].centro_y = 0.90
+        ger_m.mascaras["braco_esquerdo"].raio_x = 0.08
+        ger_m.mascaras["braco_esquerdo"].raio_y = 0.08
+
+        arts = GerenciadorArticulacoes()
+        resp = generate_age_image(
+            photo=grade_160,
+            source_age=46,
+            target_age=18,
+            masks=ger_m.exportar_para_motor(),
+            joints=arts.exportar_para_motor(),
+            options={
+                "intensidade_global": 1.0,
+                "postura": "frente",
+                "perfil_cpu": "rapido_cpu",
+                "max_lado_trabalho_px": 128,
+                "tamanho_bloco_px": 64,
+                "num_threads_cpu": 2,
+                "liberar_buffers_intermediarios": True,
+            },
+        )
+        self.assertTrue(resp["sucesso"], msg=str(resp.get("relatorio_erro")))
+        rel = resp["relatorio_tecnico"]
+        self.assertEqual(rel["resolucao_original"], [160, 120])
+        self.assertEqual(rel["resolucao_final"], [128, 96])
+        self.assertEqual(rel["perfil_cpu_aplicado"]["id"], "rapido_cpu")
+        self.assertTrue(rel["otimizacao_cpu"]["foi_redimensionada_trabalho"])
+        self.assertGreaterEqual(rel["otimizacao_cpu"]["blocos_processados"], 2)
+        self.assertGreater(rel["pico_memoria_kb"], 0.0)
+        self.assertGreater(rel["tempo_processamento_ms"], 0.0)
+        self.assertEqual(rel["avaliacao_qualidade"]["pixels_bloqueados_alterados"], 0)
+        texto_rel = formatar_relatorio_tecnico_texto(rel)
+        self.assertIn("Otimização CPU Android:", texto_rel)
+
+        # 4. Persiste perfil CPU no GerenciadorMotores (mantendo 7 motores) e roda benchmark real tracemalloc
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "storage"), exist_ok=True)
+            mgr = GerenciadorMotores(tmp)
+            cfg_ini = mgr.carregar_config()
+            self.assertEqual(len(cfg_ini["motores"]), 7)
+            salvo = mgr.salvar_perfil_cpu("rapido_cpu", max_lado_trabalho_px=720, tamanho_bloco_px=128, num_threads_cpu=2)
+            self.assertEqual(salvo["id"], "rapido_cpu")
+            self.assertEqual(mgr.carregar_config()["perfil_cpu_android"]["id"], "rapido_cpu")
+            self.assertEqual(len(mgr.carregar_config()["motores"]), 7)
+
+            bench = mgr.testar_otimizacao_cpu()
+            self.assertTrue(bench["aprovado"], msg=str(bench))
+            self.assertEqual(len(bench["resultados_perfis"]), 3)
+            for item_b in bench["resultados_perfis"]:
+                self.assertTrue(item_b["aprovado"])
+                self.assertGreater(item_b["tempo_ms"], 0.0)
+                self.assertGreater(item_b["pico_memoria_kb"], 0.0)
+                self.assertTrue(item_b["area_bloqueada_inalterada"])
+
+        # 5. Valida presença das novas funções da Etapa 1 no Catálogo da Central de Personalização
+        cat = CatalogoFuncionalCompleto()
+        res_cat = cat.listar_catalogo_completo()
+        ids_cat = {fn["id"] for c in res_cat["categorias"] for fn in c["funcoes"]}
+        for esperado in ("A.13", "G.16", "G.17", "I.14", "I.15", "I.16", "I.17"):
+            self.assertIn(esperado, ids_cat)
+
+    def test_32_transformacao_facial_478_marcos_idw_3_escalas_bidirecional(self) -> None:
+        from app.function_catalog import CatalogoFuncionalCompleto
+        from engine.facial_rejuvenation import (
+            aplicar_deformacao_facial_por_marcos,
+            calcular_decomposicao_fotometrica_3_escalas,
+            executar_rejuvenescimento_facial,
+        )
+        from engine.segmentation import segmentar_subregioes_faciais
+        from engine.vision_mediapipe import extrair_ancoras_478_norm
+        from models.age_profiles_generator import calcular_perfil_padrao_idade
+
+        # 1. Valida extração de âncoras normalizadas a partir de malha completa de 478 marcos
+        lms_478 = [(0.50, 0.42) for _ in range(478)]
+        def _set_pts(idxs: list[int], pt: tuple[float, float]) -> None:
+            for idx in idxs:
+                lms_478[idx] = pt
+
+        _set_pts([10, 151, 108, 337], (0.50, 0.22))
+        _set_pts([103, 67, 105], (0.41, 0.24))
+        _set_pts([332, 297, 334], (0.59, 0.24))
+        _set_pts([9, 8, 107, 336], (0.50, 0.29))
+        _set_pts([33, 133, 159, 145, 468], (0.39, 0.34))
+        _set_pts([362, 263, 386, 374, 473], (0.61, 0.34))
+        _set_pts([119, 118, 101, 229], (0.39, 0.38))
+        _set_pts([348, 347, 330, 449], (0.61, 0.38))
+        _set_pts([226, 124, 156], (0.33, 0.35))
+        _set_pts([446, 353, 383], (0.67, 0.35))
+        _set_pts([168, 6, 197, 195], (0.50, 0.36))
+        _set_pts([1, 4, 5], (0.50, 0.43))
+        _set_pts([116, 123, 50, 187], (0.36, 0.44))
+        _set_pts([345, 352, 280, 411], (0.64, 0.44))
+        _set_pts([98, 203], (0.44, 0.44))
+        _set_pts([206, 216], (0.41, 0.49))
+        _set_pts([212, 57, 61], (0.41, 0.54))
+        _set_pts([327, 423], (0.56, 0.44))
+        _set_pts([426, 436], (0.59, 0.49))
+        _set_pts([432, 287, 291], (0.59, 0.54))
+        _set_pts([13, 14, 0, 17], (0.50, 0.54))
+        _set_pts([172, 136, 150, 58], (0.36, 0.60))
+        _set_pts([397, 365, 379, 288], (0.64, 0.60))
+        _set_pts([152, 148, 377], (0.50, 0.68))
+
+        anc_478 = extrair_ancoras_478_norm(lms_478)
+        self.assertTrue(anc_478["tem_iris_478"])
+        self.assertEqual(anc_478["total_marcos_utilizados"], 478)
+        self.assertIn("olho_direito", anc_478["ancoras_fixas_identidade"])
+        self.assertIn("mandibula_esquerda", anc_478["ancoras_zonas_faciais"])
+        self.assertEqual(len(anc_478["segmentos_nasolabiais"]["direito"]), 3)
+
+        # 2. Monta grade sintética 64x64 com testa, sulcos nasolabiais, olhos (núcleo protegido) e bloqueio
+        w, h = 64, 64
+        grade = [
+            [
+                [
+                    210.0 + (3.0 if (x + y) % 2 == 0 else -3.0),
+                    160.0 + (2.0 if (x + y) % 2 == 0 else -2.0),
+                    132.0 + (2.0 if (x + y) % 2 == 0 else -2.0),
+                ]
+                for x in range(w)
+            ]
+            for y in range(h)
+        ]
+        # Vinco horizontal real na testa (y=15) e sulco nasolabial esquerdo/direito
+        for x in range(22, 42):
+            grade[15][x] = [148.0, 112.0, 92.0]
+        for k in range(7):
+            grade[28 + k][26 - (k // 2)] = [142.0, 108.0, 88.0]
+            grade[28 + k][38 + (k // 2)] = [142.0, 108.0, 88.0]
+        # Núcleos dos olhos (identidade fixa)
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                grade[22 + dy][25 + dx] = [45.0, 35.0, 30.0]
+                grade[22 + dy][39 + dx] = [45.0, 35.0, 30.0]
+        # Borda inferior mandíbula -> pescoço/fundo
+        for y in range(44, h):
+            for x in range(w):
+                grade[y][x] = [182.0, 138.0, 116.0] if y < 52 else [92.0, 82.0, 76.0]
+
+        mapa_prot = [[1.0 if (y < 7 and x < 7) else 0.0 for x in range(w)] for y in range(h)]
+        mascaras_faciais = [
+            {
+                "id_regiao": "pele_rosto",
+                "camada": "facial",
+                "grupo_parametro": "rosto",
+                "ativa": True,
+                "bloqueada": False,
+                "centro_x": 0.50,
+                "centro_y": 0.42,
+                "raio_x": 0.28,
+                "raio_y": 0.30,
+                "margem_px": 3,
+            },
+            {
+                "id_regiao": "pescoco",
+                "camada": "esqueleto",
+                "grupo_parametro": "pescoco",
+                "ativa": True,
+                "bloqueada": False,
+                "centro_x": 0.50,
+                "centro_y": 0.76,
+                "raio_x": 0.16,
+                "raio_y": 0.12,
+                "margem_px": 2,
+            },
+            {
+                "id_regiao": "braco_direito",
+                "camada": "esqueleto",
+                "grupo_parametro": "bracos",
+                "ativa": True,
+                "bloqueada": True,
+                "centro_x": 0.05,
+                "centro_y": 0.05,
+                "raio_x": 0.08,
+                "raio_y": 0.08,
+                "margem_px": 2,
+            },
+        ]
+        pontos_mp_mock = {
+            "face_landmarks_count": 478,
+            "pontos_faciais": {"ancoras_faciais_norm": anc_478},
+            "mascaras_sugeridas": {},
+        }
+
+        seg = segmentar_subregioes_faciais(
+            mascaras_faciais, [], w, h, retornar_numpy=False, pontos_mediapipe=pontos_mp_mock
+        )
+        self.assertTrue(seg["tem_regiao_facial"])
+        self.assertEqual(seg["fonte_ancoras"], "mediapipe_478")
+        for zona_k in ("testa", "periorbital", "bochechas", "nasolabial", "mandibula_queixo", "pescoco"):
+            self.assertIn(zona_k, seg["zonas_mapas"])
+
+        decomp = calcular_decomposicao_fotometrica_3_escalas(grade, w, h)
+        self.assertEqual(len(decomp["raios"]), 3)
+        self.assertLess(decomp["raios"][0], decomp["raios"][1])
+        self.assertLess(decomp["raios"][1], decomp["raios"][2])
+
+        # 3. Rejuvenescimento 46 -> 18: atenua sulcos, preserva núcleo ocular e deforma contorno via IDW
+        p18 = calcular_perfil_padrao_idade(18)["motores"]["rejuvenescimento_facial"]
+        p18["direcao_etaria"] = "rejuvenescimento"
+        res_juv = executar_rejuvenescimento_facial(grade, w, h, seg, mapa_prot, p18, 1.0)
+        self.assertTrue(res_juv["executado"])
+        self.assertEqual(res_juv["fonte_ancoras"], "mediapipe_478")
+        self.assertGreater(res_juv["pixels_deformados"], 0)
+        self.assertEqual(res_juv["grade_saida"][2][2], grade[2][2])  # Bloqueio intacto
+        self.assertGreater(res_juv["grade_saida"][15][32][0], grade[15][32][0])  # Vinco testa atenuado
+        self.assertEqual(res_juv["grade_saida"][22][25], grade[22][25])  # Núcleo do olho direito intacto
+
+        # Deformação IDW isolada preserva olhos e área bloqueada
+        res_idw = aplicar_deformacao_facial_por_marcos(grade, w, h, seg, mapa_prot, p18, 1.0)
+        self.assertTrue(res_idw["executado"])
+        self.assertEqual(res_idw["grade_saida"][2][2], grade[2][2])
+        self.assertEqual(res_idw["grade_saida"][22][25], grade[22][25])
+
+        # 4. Envelhecimento 40 -> 60: aprofunda vincos sem violar olho nem bloqueio
+        p60 = calcular_perfil_padrao_idade(60)["motores"]["rejuvenescimento_facial"]
+        p60["direcao_etaria"] = "envelhecimento"
+        res_env = executar_rejuvenescimento_facial(grade, w, h, seg, mapa_prot, p60, 1.0)
+        self.assertTrue(res_env["executado"])
+        self.assertEqual(res_env["grade_saida"][2][2], grade[2][2])
+        self.assertLess(res_env["grade_saida"][15][32][0], grade[15][32][0])  # Vinco aprofundado
+        self.assertLess(res_env["grade_saida"][31][25][0], grade[31][25][0])  # Sulco nasolabial aprofundado
+
+        # 5. Pipeline completo generate_age_image nas 4 transições principais (46->18, 30->20, 20->40, 40->60)
+        ger_m = GerenciadorMascaras(w, h)
+        ger_m.aplicar_traco_pincel("pele_rosto", 0.50, 0.42, "pincel_criacao", 16)
+        ger_m.aplicar_traco_pincel("pescoco", 0.50, 0.76, "pincel_criacao", 8)
+        ger_m.configurar_protecao_e_margens("braco_direito", bloqueada=True, margem_px=2)
+        ger_m.mascaras["braco_direito"].centro_x = 0.05
+        ger_m.mascaras["braco_direito"].centro_y = 0.05
+        ger_m.mascaras["braco_direito"].raio_x = 0.07
+        ger_m.mascaras["braco_direito"].raio_y = 0.07
+        arts = GerenciadorArticulacoes().exportar_para_motor()
+
+        for orig_age, dest_age, dir_esp in [
+            (46, 18, "rejuvenescimento"),
+            (30, 20, "rejuvenescimento"),
+            (20, 40, "envelhecimento"),
+            (40, 60, "envelhecimento"),
+        ]:
+            resp = generate_age_image(
+                photo=grade,
+                source_age=orig_age,
+                target_age=dest_age,
+                masks=ger_m.exportar_para_motor(),
+                joints=arts,
+                options={"intensidade_global": 1.0, "postura": "frente"},
+            )
+            self.assertTrue(resp["sucesso"], msg=f"Erro {orig_age}->{dest_age}: {resp.get('relatorio_erro')}")
+            rel = resp["relatorio_tecnico"]
+            self.assertEqual(rel["direcao_etaria"], dir_esp)
+            self.assertEqual(rel["avaliacao_qualidade"]["pixels_bloqueados_alterados"], 0)
+            fac_res = rel.get("transformacao_facial_resumo") or {}
+            self.assertTrue(fac_res.get("executado"))
+            self.assertIn("nasolabial", fac_res.get("zonas_processadas", []))
+            self.assertIn("Transformação facial (Etapa 2):", formatar_relatorio_tecnico_texto(rel))
+
+        # 6. Catálogo da Central de Personalização contém todas as novas funções da Etapa 2
+        cat = CatalogoFuncionalCompleto()
+        ids_cat = {fn["id"] for c in cat.listar_catalogo_completo()["categorias"] for fn in c["funcoes"]}
+        for esperado in ("B.21", "C.26", "F.14", "F.15"):
+            self.assertIn(esperado, ids_cat)
+
+    def test_33_deformacao_corporal_articulada_ossos_e_protecao_fundo_roupas(self) -> None:
+        from app.function_catalog import CatalogoFuncionalCompleto
+        from engine.body_proportions import (
+            MAPA_OSSOS_CORPORAIS_OFICIAIS,
+            construir_mapa_isolamento_fundo_corporal,
+            executar_motor_proporcoes_corporais,
+            extrair_segmentos_osseos_corporais,
+        )
+        from models.age_profiles_generator import calcular_perfil_padrao_idade
+
+        w, h = 64, 64
+        # 1. Braço levantado em diagonal (-45 graus: ombro (0.35, 0.65) -> cotovelo (0.65, 0.35))
+        articulacoes_diag = [
+            {"id_ponto": "ombro_direito", "x": 0.35, "y": 0.65, "regiao_associada": "ombro_direito", "excluido": False},
+            {"id_ponto": "cotovelo_direito", "x": 0.65, "y": 0.35, "regiao_associada": "cotovelo_direito", "excluido": False},
+            {"id_ponto": "centro_torax", "x": 0.50, "y": 0.45, "regiao_associada": "tronco", "excluido": False},
+            {"id_ponto": "pelve", "x": 0.50, "y": 0.68, "regiao_associada": "pelve", "excluido": False},
+        ]
+        mascaras_diag = [
+            {
+                "id_regiao": "braco_direito",
+                "camada": "esqueleto",
+                "grupo_parametro": "bracos",
+                "ativa": True,
+                "bloqueada": False,
+                "centro_x": 0.50,
+                "centro_y": 0.50,
+                "raio_x": 0.16,
+                "raio_y": 0.24,
+                "margem_px": 4,
+                "limite_deformacao": 0.28,
+                "intensidade": 1.0,
+            }
+        ]
+
+        info_ossos = extrair_segmentos_osseos_corporais(articulacoes_diag, mascaras_diag, w, h)
+        self.assertEqual(info_ossos["fonte_esqueleto"], "articulacoes_reais")
+        self.assertGreaterEqual(info_ossos["total_ossos_reais"], 1)
+        seg_braco = info_ossos["segmentos_por_regiao"]["braco_direito"]
+        self.assertTrue(seg_braco["tem_osso_real"])
+        self.assertAlmostEqual(seg_braco["ux"] * seg_braco["vx"] + seg_braco["uy"] * seg_braco["vy"], 0.0, places=5)
+        self.assertAlmostEqual(seg_braco["angulo_graus"], -45.0, places=1)
+        self.assertEqual(seg_braco["junta_a"], "ombro_direito")
+        self.assertEqual(seg_braco["junta_b"], "cotovelo_direito")
+
+        # 2. Grade 64x64: fundo azul escuro (28, 36, 72) + braço diagonal em tom de pele + borda de camisa
+        grade = [[[28.0, 36.0, 72.0] for _ in range(w)] for _ in range(h)]
+        for y in range(h):
+            for x in range(w):
+                # Faixa diagonal ao redor de x + y == 64 (braço inclinado a -45°)
+                dist_diag = abs((x + y) - 64) / 1.4142
+                if 16 <= x <= 48 and 16 <= y <= 48 and dist_diag <= 7.0:
+                    tom = 212.0 - dist_diag * 5.0
+                    grade[y][x] = [tom, 162.0 - dist_diag * 3.0, 134.0 - dist_diag * 2.0]
+        # Bloqueio no canto superior esquerdo
+        mapa_prot = [[1.0 if (y < 6 and x < 6) else 0.0 for x in range(w)] for y in range(h)]
+        contorno_diag = [[0.25, 0.72], [0.68, 0.25], [0.76, 0.34], [0.34, 0.78]]
+
+        iso_res = construir_mapa_isolamento_fundo_corporal(
+            grade,
+            w,
+            h,
+            mascaras_diag,
+            pontos_mediapipe={"contorno_pessoa": contorno_diag},
+            peso_protecao_fundo=0.90,
+            peso_protecao_roupas=0.35,
+            retornar_numpy=False,
+        )
+        self.assertTrue(iso_res["protecao_fundo_ativa"])
+        self.assertTrue(iso_res["usou_contorno_pessoa"])
+        self.assertGreater(iso_res["pixels_fundo_protegidos"], 0)
+        mapa_iso = iso_res["mapa_isolamento"]
+        self.assertGreater(mapa_iso[32][32], mapa_iso[6][6])
+
+        # 3. Deformação corporal articulada no braço levantado (postura='bracos_levantados')
+        perfil_18 = calcular_perfil_padrao_idade(18)
+        res_prop = executar_motor_proporcoes_corporais(
+            grade=grade,
+            largura=w,
+            altura=h,
+            mascaras=mascaras_diag,
+            articulacoes=articulacoes_diag,
+            parametros_idade=perfil_18,
+            mapa_protecao=mapa_prot,
+            params_proporcoes={
+                "ajuste_tronco": 1.0,
+                "ajuste_ombros": 1.0,
+                "ajuste_membros": 1.14,
+                "ajuste_quadris": 1.0,
+                "proteger_fundo": 0.90,
+                "proteger_roupas": 0.35,
+                "preservacao_continuidade_juntas": 0.80,
+            },
+            intensidade_global=1.0,
+            postura="bracos_levantados",
+            pontos_mediapipe={"contorno_pessoa": contorno_diag},
+        )
+        self.assertTrue(res_prop["executado"])
+        self.assertTrue(res_prop["protecao_fundo_ativa"])
+        self.assertGreaterEqual(len(res_prop["ossos_utilizados"]), 1)
+        self.assertEqual(res_prop["grade_saida"][2][2], grade[2][2])  # Bloqueio intacto
+        self.assertEqual(res_prop["grade_saida"][58][58], grade[58][58])  # Fundo distante intacto
+
+        # 4. Pipeline completo com múltiplas regiões conectadas (tronco -> coxa -> joelho -> perna)
+        grade_corpo = [[[30.0, 42.0, 78.0] for _ in range(w)] for _ in range(h)]
+        for y in range(18, 60):
+            for x in range(22, 42):
+                grade_corpo[y][x] = [198.0 + ((x + y) % 5), 152.0, 126.0]
+
+        ger_m = GerenciadorMascaras(w, h)
+        for reg_c, cy_c, r_pincel in [
+            ("tronco", 0.44, 14),
+            ("coxa_esquerda", 0.64, 11),
+            ("joelho_esquerdo", 0.75, 9),
+            ("perna_esquerda", 0.86, 10),
+        ]:
+            ger_m.aplicar_traco_pincel(reg_c, 0.52, cy_c, "pincel_criacao", r_pincel)
+        ger_m.configurar_protecao_e_margens("rosto", bloqueada=True, margem_px=2)
+        ger_m.mascaras["rosto"].centro_x = 0.06
+        ger_m.mascaras["rosto"].centro_y = 0.06
+        ger_m.mascaras["rosto"].raio_x = 0.07
+        ger_m.mascaras["rosto"].raio_y = 0.07
+
+        arts = GerenciadorArticulacoes().exportar_para_motor()
+        for orig_age, dest_age in [(46, 18), (30, 20), (20, 40), (40, 60)]:
+            resp = generate_age_image(
+                photo=grade_corpo,
+                source_age=orig_age,
+                target_age=dest_age,
+                masks=ger_m.exportar_para_motor(),
+                joints=arts,
+                options={"intensidade_global": 1.0, "postura": "frente"},
+            )
+            self.assertTrue(resp["sucesso"], msg=f"Erro {orig_age}->{dest_age}: {resp.get('relatorio_erro')}")
+            rel = resp["relatorio_tecnico"]
+            self.assertEqual(rel["avaliacao_qualidade"]["pixels_bloqueados_alterados"], 0)
+            corp_res = rel.get("transformacao_corporal_resumo") or {}
+            self.assertEqual(corp_res.get("fonte_esqueleto"), "articulacoes_reais")
+            self.assertGreaterEqual(corp_res.get("total_ossos_reais", 0), 3)
+            self.assertTrue(corp_res.get("protecao_fundo_ativa"))
+            self.assertIn("Transformação corporal articulada (Etapa 3):", formatar_relatorio_tecnico_texto(rel))
+
+        # 5. Catálogo da Central de Personalização registra todos os novos símbolos da Etapa 3
+        self.assertGreaterEqual(len(MAPA_OSSOS_CORPORAIS_OFICIAIS), 45)
+        cat = CatalogoFuncionalCompleto()
+        ids_cat = {fn["id"] for c in cat.listar_catalogo_completo()["categorias"] for fn in c["funcoes"]}
+        for esperado in ("A.14", "A.15", "D.18"):
+            self.assertIn(esperado, ids_cat)
+            det = cat.obter_detalhe_funcao(esperado)
+            self.assertTrue(det["implementada"])
+            self.assertTrue(det["codigo_funcao"].strip())
+
 
 if __name__ == "__main__":
     unittest.main()

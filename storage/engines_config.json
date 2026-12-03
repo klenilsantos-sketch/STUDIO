@@ -1,5 +1,13 @@
 {
   "versao": "2.0.0",
+  "perfil_cpu_android": {
+    "perfil_ativo": "equilibrado_cpu",
+    "max_lado_trabalho_px": 1280,
+    "tamanho_bloco_px": 192,
+    "num_threads_cpu": 4,
+    "modo_interpolacao": "bilinear",
+    "liberar_buffers_intermediarios": true
+  },
   "motores": {
     "segmentacao": {
       "id": "segmentacao",
@@ -19,10 +27,10 @@
     "rejuvenescimento_facial": {
       "id": "rejuvenescimento_facial",
       "nome": "Motor de Rejuvenescimento Facial",
-      "finalidade": "Atenuar rugas e linhas de expressão (testa, olhos, bochechas, mandíbula) preservando poros naturais, contorno e expressão.",
+      "finalidade": "Modelar testa/glabela, região periorbital/olheiras, sulco nasolabial, zigomático, mandíbula e pescoço em 3 escalas e IDW pelos 478 marcos preservando poros e identidade.",
       "estado": "ativo",
       "habilitado": true,
-      "tecnologia": "Separação de Frequências + Atenuação Direcional de Sulcos + Lift Radial",
+      "tecnologia": "Decomposição Fotométrica em 3 Escalas + Campo Contínuo IDW por 478 Marcos",
       "biblioteca_modelo": "Python / NumPy / Pillow",
       "compatibilidade_android": "100% compatível em CPU Android (~25-180 ms)",
       "arquivo_codigo": "engine/facial_rejuvenation.py",
@@ -31,7 +39,11 @@
         "preservacao_poros": 0.8,
         "correcao_manchas": 0.48,
         "ajuste_contorno": 0.28,
-        "preservacao_expressao": 0.88
+        "preservacao_expressao": 0.88,
+        "firmeza_mandibula": 0.55,
+        "volume_zigomatico": 0.16,
+        "suavizacao_olheiras": 0.52,
+        "firmeza_pescoco": 0.48
       }
     },
     "reconstrucao_pele": {
@@ -72,10 +84,10 @@
     "proporcoes_corporais": {
       "id": "proporcoes_corporais",
       "nome": "Motor de Proporções Corporais",
-      "finalidade": "Ajustar tronco, ombros, braços, antebraços, mãos, pelve, quadris, coxas, joelhos, pernas e pés respeitando postura e juntas.",
+      "finalidade": "Ajustar tronco, ombros, braços, antebraços, mãos, pelve, quadris, coxas, joelhos, pernas e pés no eixo real de cada osso respeitando postura, roupas e fundo.",
       "estado": "ativo",
       "habilitado": true,
-      "tecnologia": "Remapeamento Inverso Ancorado em Articulações + Curva Hermite",
+      "tecnologia": "Referencial Ósseo Local (Junta A -> Junta B) + Isolamento de Fundo/Roupas + Curva Hermite",
       "biblioteca_modelo": "Python / NumPy / OpenCV (cv2.remap)",
       "compatibilidade_android": "100% compatível em CPU Android",
       "arquivo_codigo": "engine/body_proportions.py",
@@ -83,7 +95,10 @@
         "ajuste_tronco": 1.0,
         "ajuste_ombros": 1.0,
         "ajuste_membros": 1.0,
-        "ajuste_quadris": 1.0
+        "ajuste_quadris": 1.0,
+        "proteger_fundo": 0.85,
+        "proteger_roupas": 0.35,
+        "preservacao_continuidade_juntas": 0.78
       }
     },
     "reconstrucao_detalhes": {

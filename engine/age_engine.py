@@ -40,6 +40,10 @@ from engine.age_model import (
     TEM_OPENCV,
     TEM_PILLOW,
     VERSAO_MOTOR,
+    configurar_threads_cpu_android,
+    liberar_buffers_cpu,
+    obter_perfil_cpu_android,
+    redimensionar_trabalho_adaptativo,
 )
 from engine.body_proportions import executar_motor_proporcoes_corporais
 from engine.detail_reconstruction import executar_reconstrucao_detalhes
@@ -168,6 +172,21 @@ def _carregar_config_motores_ativa(opcoes: Dict[str, Any]) -> Dict[str, Any]:
                     p = dict(padrao[mid]["parametros"])
                     p.update(mval["parametros"])
                     padrao[mid]["parametros"] = p
+
+    padrao["perfil_cpu_android"] = {
+        "perfil_ativo": str(REGRAS_MOTOR_CONFIG.get("perfil_cpu_padrao", "equilibrado_cpu")),
+    }
+    if os.path.exists(caminho):
+        try:
+            with open(caminho, "r", encoding="utf-8") as arq:
+                dados = json.load(arq)
+            if isinstance(dados.get("perfil_cpu_android"), dict):
+                padrao["perfil_cpu_android"].update(dados["perfil_cpu_android"])
+        except Exception:
+            pass
+
+    if isinstance(override, dict) and isinstance(override.get("perfil_cpu_android"), dict):
+        padrao["perfil_cpu_android"].update(override["perfil_cpu_android"])
 
     return padrao
 
@@ -529,13 +548,35 @@ def generate_age_image(
             direcao_etaria = "rejuvenescimento" if target_age <= 32 else "envelhecimento"
 
         cfg_motores = _carregar_config_motores_ativa(opcoes)
+        perfil_cpu_cfg = cfg_motores.get("perfil_cpu_android", {})
+        perfil_cpu_solicitado = opcoes.get("perfil_cpu") or (
+            perfil_cpu_cfg.get("perfil_ativo") if isinstance(perfil_cpu_cfg, dict) else None
+        )
+        opcoes_cpu_merge = dict(perfil_cpu_cfg) if isinstance(perfil_cpu_cfg, dict) else {}
+        opcoes_cpu_merge.update(opcoes)
+        perfil_cpu_info = obter_perfil_cpu_android(perfil_cpu_solicitado, opcoes_cpu_merge)
+        info_threads_cpu = configurar_threads_cpu_android(perfil_cpu_info["num_threads_cpu"])
+        funcoes_executadas.extend(["obter_perfil_cpu_android", "configurar_threads_cpu_android"])
+
         arquivos_executados.append("models/age_profiles.json")
         funcoes_executadas.extend(["carregar_perfil_idade", "_calcular_perfil_relativo_idade"])
         sequencia_processamento.append(
-            f"Etapa 6: Perfil independente {target_age} ano(s) carregado (direção={direcao_etaria})"
+            f"Etapa 6: Perfil independente {target_age} ano(s) carregado (direção={direcao_etaria}, cpu={perfil_cpu_info['id']}, threads={info_threads_cpu['threads_configuradas']})"
         )
 
+        params_prop_cfg = (cfg_motores.get("proporcoes_corporais") or {}).get("parametros", {})
         opcoes_executor = dict(opcoes)
+        opcoes_executor["perfil_cpu"] = perfil_cpu_info["id"]
+        opcoes_executor["max_lado_trabalho_px"] = perfil_cpu_info["max_lado_trabalho_px"]
+        opcoes_executor["tamanho_bloco_px"] = perfil_cpu_info["tamanho_bloco_px"]
+        opcoes_executor["num_threads_cpu"] = perfil_cpu_info["num_threads_cpu"]
+        opcoes_executor["liberar_buffers_intermediarios"] = perfil_cpu_info["liberar_buffers_intermediarios"]
+        opcoes_executor.setdefault("proteger_fundo", params_prop_cfg.get("proteger_fundo", 0.85))
+        opcoes_executor.setdefault("proteger_roupas", params_prop_cfg.get("proteger_roupas", 0.35))
+        opcoes_executor.setdefault(
+            "preservacao_continuidade_juntas",
+            params_prop_cfg.get("preservacao_continuidade_juntas", 0.78),
+        )
         if source_age is not None and source_age == target_age and "intensidade_global" not in opcoes_executor:
             opcoes_executor["intensidade_global"] = 0.0
         intensidade_efetiva = float(opcoes_executor.get("intensidade_global", 1.0))
@@ -543,13 +584,26 @@ def generate_age_image(
         mascaras_originais_lista = [dict(m) for m in (masks or []) if isinstance(m, dict)]
         joints_originais_lista = [dict(j) for j in (joints or []) if isinstance(j, dict)]
 
+        # Redimensionamento adaptativo inteligente de trabalho para proteger RAM em CPU Android
+        (
+            foto_trabalho,
+            w_trab,
+            h_trab,
+            orig_w,
+            orig_h,
+            escala_trabalho,
+            foi_redimensionada_trabalho,
+        ) = redimensionar_trabalho_adaptativo(photo, perfil_cpu_info["max_lado_trabalho_px"])
+        funcoes_executadas.append("redimensionar_trabalho_adaptativo")
+        buffers_liberados_total = 0
+        if foi_redimensionada_trabalho:
+            sequencia_processamento.append(
+                f"Otimização CPU ({perfil_cpu_info['id']}): resolução de trabalho ajustada de {orig_w}x{orig_h} para {w_trab}x{h_trab}"
+            )
+
         # Detecção anatômica local offline (MediaPipe Holistic) antes das transformações
         analise_mediapipe: Optional[Dict[str, Any]] = None
-        w_ent, h_ent = (photo.size if (hasattr(photo, "size") and hasattr(photo, "mode")) else (
-            (int(photo.shape[1]), int(photo.shape[0])) if hasattr(photo, "shape") else (
-                (len(photo[0]), len(photo)) if isinstance(photo, list) and photo else (0, 0)
-            )
-        ))
+        w_ent, h_ent = w_trab, h_trab
         deve_rodar_mp_inicio = bool(opcoes.get("detectar_mediapipe", False)) or (
             opcoes.get("detectar_mediapipe") is not False
             and min(w_ent, h_ent) >= 120
@@ -559,7 +613,7 @@ def generate_age_image(
         if deve_rodar_mp_inicio and TEM_MEDIAPIPE:
             arquivo_atual = "engine/vision_mediapipe.py"
             funcao_atual = "detectar_anatomia_local"
-            analise_mediapipe = detectar_anatomia_local(photo, incluir_segmentacao_corporal=True)
+            analise_mediapipe = detectar_anatomia_local(foto_trabalho, incluir_segmentacao_corporal=True)
             arquivos_executados.append("engine/vision_mediapipe.py")
             funcoes_executadas.append("detectar_anatomia_local")
             if analise_mediapipe.get("detectado"):
@@ -646,16 +700,26 @@ def generate_age_image(
         funcao_atual = "AgeModelExecutor.executar_transformacao_geometrica"
         arquivos_executados.append("engine/age_model.py")
 
+        if analise_mediapipe is not None and "analise_mediapipe" not in opcoes_executor:
+            opcoes_executor["analise_mediapipe"] = analise_mediapipe
+
         executor = AgeModelExecutor()
         resultado_execucao = executor.executar_transformacao_geometrica(
-            imagem_entrada=photo,
+            imagem_entrada=foto_trabalho,
             parametros_idade=perfil_execucao,
             mascaras=mascaras_para_execucao,
             articulacoes=joints_efetivos,
             opcoes=opcoes_executor,
             callback_progresso=callback_progresso,
         )
-        funcoes_executadas.append("AgeModelExecutor.executar_transformacao_geometrica")
+        arquivos_executados.append("engine/body_proportions.py")
+        funcoes_executadas.extend(
+            [
+                "AgeModelExecutor.executar_transformacao_geometrica",
+                "extrair_segmentos_osseos_corporais",
+                "construir_mapa_isolamento_fundo_corporal",
+            ]
+        )
         sequencia_processamento.extend(resultado_execucao["operacoes_executadas"])
         motores_executados.append("age_model_geometrico")
 
@@ -663,11 +727,23 @@ def generate_age_image(
         operacoes_avancadas: List[str] = list(resultado_execucao["operacoes_executadas"])
         avisos_gerais: List[str] = list(resultado_execucao["avisos_restricoes"]) + avisos_ausencia
         redimensionamentos = list(resultado_execucao["redimensionamentos"])
+        resumo_corporal_exec: Optional[Dict[str, Any]] = resultado_execucao.get("corporal_articulado_resumo")
+        otimizacao_cpu_info = dict(resultado_execucao.get("otimizacao_cpu") or {})
+        otimizacao_cpu_info["foi_redimensionada_trabalho"] = foi_redimensionada_trabalho
+        otimizacao_cpu_info["escala_trabalho"] = escala_trabalho
+        otimizacao_cpu_info["resolucao_original"] = [orig_w, orig_h]
+        otimizacao_cpu_info["resolucao_trabalho"] = [w_trab, h_trab]
+        interpolacoes_execucao = list(resultado_execucao["interpolacoes"])
+        del resultado_execucao
+        if perfil_cpu_info.get("liberar_buffers_intermediarios", True):
+            buffers_liberados_total += liberar_buffers_cpu(True)["objetos_coletados"]
+            funcoes_executadas.append("liberar_buffers_cpu")
 
         # Executar camadas avançadas em CPU quando há máscaras ativas e intensidade > 0
         mascaras_lista = mascaras_para_execucao
         tem_mascara_editavel = any(m.get("ativa", False) and not m.get("bloqueada", False) for m in mascaras_lista)
         avaliacao_qualidade: Optional[Dict[str, Any]] = None
+        resumo_facial_exec: Optional[Dict[str, Any]] = None
 
         if tem_mascara_editavel and intensidade_efetiva > 0.0:
             etapa_atual = "3_4_5_segmentacao_e_mapas"
@@ -676,14 +752,14 @@ def generate_age_image(
                 import numpy as _np  # type: ignore
 
                 grade_float, largura, altura = converter_imagem_para_array_float(imagem_trabalho)
-                grade_original_ref, _, _ = converter_imagem_para_array_float(photo)
+                grade_original_ref, _, _ = converter_imagem_para_array_float(foto_trabalho)
                 mapa_editavel_geral, mapa_protecao = construir_mapa_peso_mascaras(
                     mascaras_lista, largura, altura, retornar_numpy=True
                 )
             else:
                 _np = None  # type: ignore
                 grade_float, largura, altura = converter_imagem_para_grade_float(imagem_trabalho)
-                grade_original_ref, _, _ = converter_imagem_para_grade_float(photo)
+                grade_original_ref, _, _ = converter_imagem_para_grade_float(foto_trabalho)
                 mapa_editavel_geral, mapa_protecao = construir_mapa_peso_mascaras(mascaras_lista, largura, altura)
             arquivos_executados.append("engine/segmentation.py")
 
@@ -777,7 +853,7 @@ def generate_age_image(
                     motores_executados.append("reconstrucao_pele")
                 sequencia_processamento.append("Etapa 9: Tratamento de pele facial/corporal preservando poros")
 
-            # ETAPA 10: Processamento facial bidirecional (Rejuvenescimento ou Envelhecimento)
+            # ETAPA 10: Processamento facial bidirecional (Rejuvenescimento ou Envelhecimento em 3 escalas + marcos IDW)
             if cfg_motores["rejuvenescimento_facial"]["habilitado"] and seg_facial.get("tem_regiao_facial"):
                 etapa_atual = "10_rejuvenescimento_facial"
                 arquivo_atual = "engine/facial_rejuvenation.py"
@@ -787,7 +863,15 @@ def generate_age_image(
                 if isinstance(rugas_perfil, dict):
                     params_rejuv.setdefault("suavizacao_testa_olhos", rugas_perfil.get("suavizacao_testa_olhos", 0.5))
                     params_rejuv.setdefault("atenuacao_sulco_nasolabial", rugas_perfil.get("atenuacao_sulco_nasolabial", 0.5))
+                    params_rejuv.setdefault("suavizacao_pescoco_colo", rugas_perfil.get("suavizacao_pescoco_colo", 0.5))
+                    params_rejuv.setdefault("vincos_testa_glabela", rugas_perfil.get("vincos_testa_glabela", 0.35))
+                    params_rejuv.setdefault("pes_de_galinha_intensidade", rugas_perfil.get("pes_de_galinha_intensidade", 0.32))
+                    params_rejuv.setdefault("sulco_nasolabial_envelhecimento", rugas_perfil.get("sulco_nasolabial_envelhecimento", 0.38))
                 params_rejuv["direcao_etaria"] = direcao_etaria
+                if source_age is not None and source_age != target_age:
+                    params_rejuv["fator_delta_etario"] = round(max(0.45, min(1.25, 0.55 + abs(target_age - source_age) / 36.0)), 4)
+                else:
+                    params_rejuv["fator_delta_etario"] = 1.0
 
                 res_rejuv = executar_rejuvenescimento_facial(
                     grade_float, largura, altura, seg_facial, mapa_protecao, params_rejuv, intensidade_efetiva
@@ -796,10 +880,21 @@ def generate_age_image(
                 operacoes_avancadas.extend(res_rejuv.get("operacoes", []))
                 arquivos_executados.append("engine/facial_rejuvenation.py")
                 funcoes_executadas.append("executar_rejuvenescimento_facial")
+                if "extrair_zonas_e_ancoras_faciais" not in funcoes_executadas:
+                    funcoes_executadas.append("extrair_zonas_e_ancoras_faciais")
+                resumo_facial_exec = {
+                    "executado": bool(res_rejuv.get("executado")),
+                    "direcao_etaria": direcao_etaria,
+                    "fonte_ancoras": res_rejuv.get("fonte_ancoras", seg_facial.get("fonte_ancoras", "estimativa_proporcional_rosto")),
+                    "zonas_processadas": res_rejuv.get("zonas_processadas", []),
+                    "pixels_processados": int(res_rejuv.get("pixels_processados", 0)),
+                    "pixels_deformados": int(res_rejuv.get("pixels_deformados", 0)),
+                    "tempo_ms": float(res_rejuv.get("tempo_ms", 0.0)),
+                }
                 if res_rejuv.get("executado"):
                     motores_executados.append("rejuvenescimento_facial")
                 sequencia_processamento.append(
-                    f"Etapa 10: Processamento facial em duas escalas ({direcao_etaria})"
+                    f"Etapa 10: Processamento facial em 3 escalas + marcos IDW ({direcao_etaria}, ancoras={resumo_facial_exec['fonte_ancoras']})"
                 )
 
             # ETAPA 11: Processamento capilar
@@ -819,6 +914,8 @@ def generate_age_image(
                 if res_cab.get("executado"):
                     motores_executados.append("cabelo")
                 sequencia_processamento.append(f"Etapa 11: Processamento capilar ({direcao_etaria}) preservando brilho natural")
+                if perfil_cpu_info.get("liberar_buffers_intermediarios", True):
+                    buffers_liberados_total += liberar_buffers_cpu(True)["objetos_coletados"]
 
             # ETAPA 12: Motor expandido de proporções corporais
             if cfg_motores["proporcoes_corporais"]["habilitado"] and not opcoes.get("pular_proporcoes_extra"):
@@ -826,8 +923,9 @@ def generate_age_image(
                 arquivo_atual = "engine/body_proportions.py"
                 funcao_atual = "executar_motor_proporcoes_corporais"
                 params_prop = cfg_motores["proporcoes_corporais"].get("parametros", {})
-                # Só aplica delta extra se usuário configurou fator diferente de 1.0 (evita deformar 2 vezes)
-                tem_ajuste_extra = any(abs(float(params_prop.get(k, 1.0)) - 1.0) > 0.005 for k in params_prop)
+                chaves_ajuste_fator = ("ajuste_tronco", "ajuste_ombros", "ajuste_membros", "ajuste_quadris")
+                # Só aplica delta extra se usuário configurou fator de ajuste diferente de 1.0 (evita deformar 2 vezes)
+                tem_ajuste_extra = any(abs(float(params_prop.get(k, 1.0)) - 1.0) > 0.005 for k in chaves_ajuste_fator)
                 if tem_ajuste_extra:
                     res_prop = executar_motor_proporcoes_corporais(
                         grade_float,
@@ -840,15 +938,21 @@ def generate_age_image(
                         params_prop,
                         intensidade_efetiva,
                         postura,
+                        pontos_mediapipe=analise_mediapipe,
                     )
                     grade_float = res_prop["grade_saida"]
                     operacoes_avancadas.extend(res_prop.get("operacoes", []))
                     avisos_gerais.extend(res_prop.get("avisos_postura", []))
-                    arquivos_executados.append("engine/body_proportions.py")
+                    if "engine/body_proportions.py" not in arquivos_executados:
+                        arquivos_executados.append("engine/body_proportions.py")
                     funcoes_executadas.append("executar_motor_proporcoes_corporais")
                     if res_prop.get("executado"):
                         motores_executados.append("proporcoes_corporais")
-                    sequencia_processamento.append("Etapa 12: Ajustes finos de proporções corporais")
+                        if isinstance(resumo_corporal_exec, dict):
+                            resumo_corporal_exec["proporcoes_extra_executado"] = True
+                            if res_prop.get("ossos_utilizados"):
+                                resumo_corporal_exec["ossos_ativos"] = res_prop["ossos_utilizados"]
+                    sequencia_processamento.append("Etapa 12: Ajustes finos de proporções corporais articuladas por ossos")
 
             # Opcional honesto: ponte de IA local (só roda se usuário ativou E existir runtime + pesos reais)
             if cfg_motores["ia_local"]["habilitado"]:
@@ -897,18 +1001,21 @@ def generate_age_image(
             arquivos_executados.append("engine/quality_evaluator.py")
             funcoes_executadas.append("avaliar_qualidade_transformacao")
 
-            imagem_trabalho = converter_grade_float_para_saida(grade_float, photo)
+            imagem_trabalho = converter_grade_float_para_saida(grade_float, foto_trabalho)
             sequencia_processamento.append("Etapas 13-14: Composição final, proteção estrita e avaliação automática de qualidade")
+            if perfil_cpu_info.get("liberar_buffers_intermediarios", True):
+                del grade_float, grade_original_ref
+                buffers_liberados_total += liberar_buffers_cpu(True)["objetos_coletados"]
 
         if avaliacao_qualidade is None:
             if TEM_NUMPY:
-                grade_orig_fb, largura_fb, altura_fb = converter_imagem_para_array_float(photo)
+                grade_orig_fb, largura_fb, altura_fb = converter_imagem_para_array_float(foto_trabalho)
                 grade_fin_fb, _, _ = converter_imagem_para_array_float(imagem_trabalho)
                 mapa_ed_fb, mapa_pr_fb = construir_mapa_peso_mascaras(
                     mascaras_lista, largura_fb, altura_fb, retornar_numpy=True
                 )
             else:
-                grade_orig_fb, largura_fb, altura_fb = converter_imagem_para_grade_float(photo)
+                grade_orig_fb, largura_fb, altura_fb = converter_imagem_para_grade_float(foto_trabalho)
                 grade_fin_fb, _, _ = converter_imagem_para_grade_float(imagem_trabalho)
                 mapa_ed_fb, mapa_pr_fb = construir_mapa_peso_mascaras(mascaras_lista, largura_fb, altura_fb)
             _, pico_bytes_fb = tracemalloc.get_traced_memory()
@@ -957,16 +1064,23 @@ def generate_age_image(
             "parametros_motores_aplicados": perfil.get("motores", {}),
             "operacoes_geometricas_realizadas": operacoes_avancadas,
             "redimensionamentos_realizados": redimensionamentos,
-            "interpolacoes_realizadas": resultado_execucao["interpolacoes"],
+            "interpolacoes_realizadas": interpolacoes_execucao,
             "avisos_restricoes": avisos_gerais,
             "limitacoes_informacao": limitacoes_informacao,
             "sequencia_processamento": sequencia_processamento,
-            "resolucao_original": resultado_execucao["resolucao_original"],
-            "resolucao_final": resultado_execucao["resolucao_final"],
+            "resolucao_original": [orig_w, orig_h],
+            "resolucao_final": [w_trab, h_trab],
             "tempo_processamento_ms": tempo_total_ms,
             "pico_memoria_kb": round(pico_bytes / 1024.0, 2),
+            "perfil_cpu_aplicado": perfil_cpu_info,
+            "otimizacao_cpu": {
+                **otimizacao_cpu_info,
+                "buffers_liberados_total": int(otimizacao_cpu_info.get("buffers_liberados_objetos", 0)) + buffers_liberados_total,
+            },
             "restricoes_ativas": [r["id"] for r in RESTRICOES_MOTOR],
             "avaliacao_qualidade": avaliacao_qualidade,
+            "transformacao_facial_resumo": resumo_facial_exec,
+            "transformacao_corporal_resumo": resumo_corporal_exec,
             "matriz_capacidades": MATRIZ_ESTADO_CAPACIDADES,
             "mediapipe_resumo": (
                 {

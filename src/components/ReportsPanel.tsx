@@ -167,6 +167,24 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({
                     : 'Nenhum módulo de transformação aplicado'}
                 </span>
               </div>
+              {technicalReport.perfil_cpu_aplicado && (
+                <div>
+                  <span className="font-medium text-neutral-800 dark:text-slate-200">Perfil CPU Android / Blocos: </span>
+                  <span className="font-mono text-neutral-600 dark:text-slate-400">
+                    {technicalReport.perfil_cpu_aplicado.nome} ({technicalReport.perfil_cpu_aplicado.id}) ·{' '}
+                    teto={technicalReport.perfil_cpu_aplicado.max_lado_trabalho_px}px ·{' '}
+                    blocos={technicalReport.otimizacao_cpu?.blocos_processados ?? '—'} (
+                    {technicalReport.otimizacao_cpu?.tamanho_bloco_px ??
+                      technicalReport.perfil_cpu_aplicado.tamanho_bloco_px}
+                    px) · threads=
+                    {technicalReport.otimizacao_cpu?.threads_configuradas ??
+                      technicalReport.perfil_cpu_aplicado.num_threads_cpu}
+                    {technicalReport.otimizacao_cpu?.foi_redimensionada_trabalho
+                      ? ' · redimensionada p/ RAM'
+                      : ''}
+                  </span>
+                </div>
+              )}
               <div>
                 <span className="font-medium text-neutral-800 dark:text-slate-200">Bibliotecas / Versões: </span>
                 <span className="font-mono text-neutral-600 dark:text-slate-400">

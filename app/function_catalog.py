@@ -105,6 +105,9 @@ CATALOGO_CURADO: List[Dict[str, Any]] = [
     _spec("A.10", "A", "Sistema de preservação da identidade visual", "Calcula métricas de preservação estrutural, poros e similaridade entre imagem original e processada.", "engine/quality_evaluator.py", "avaliar_qualidade_transformacao", "funcao_python"),
     _spec("A.11", "A", "Sistema de proteção das regiões não editadas", "Calcula peso nulo sobre máscaras bloqueadas e áreas não selecionadas para impedir alteração indevida de pixels.", "engine/age_model.py", "calcular_peso_protecao_pixel", "funcao_python"),
     _spec("A.12", "A", "Sistema de integração entre os motores", "Carrega configurações dos módulos e mescla parâmetros globais com o perfil da idade selecionada.", "engine/age_engine.py", "_carregar_config_motores_ativa", "funcao_python"),
+    _spec("A.13", "A", "Perfis oficiais de CPU Android", "Define os 3 perfis de desempenho/memória (rapido_cpu, equilibrado_cpu, alta_fidelidade_cpu).", "engine/age_model.py", "PERFIS_CPU_ANDROID", "constante_python"),
+    _spec("A.14", "A", "Sistema de eixos ósseos corporais locais", "Extrai vetor longitudinal e transversal (Junta A -> Junta B) para deformar membros alinhados à postura real.", "engine/body_proportions.py", "extrair_segmentos_osseos_corporais", "funcao_python"),
+    _spec("A.15", "A", "Isolamento corporal de fundo e roupas", "Separa pessoa vs fundo externo e bordas rígidas de roupa para evitar arrastar cenário ao ajustar o corpo.", "engine/body_proportions.py", "construir_mapa_isolamento_fundo_corporal", "funcao_python"),
 
     # ==========================================================================
     # B. INTELIGÊNCIA ARTIFICIAL E RECONHECIMENTO AUTOMÁTICO (1..20)
@@ -129,6 +132,7 @@ CATALOGO_CURADO: List[Dict[str, Any]] = [
     _spec("B.18", "B", "Integração com MediaPipe", "Inspeciona disponibilidade do pacote mediapipe e dos modelos .tflite offline embutidos.", "engine/vision_mediapipe.py", "diagnosticar_mediapipe_local", "funcao_python"),
     _spec("B.19", "B", "Gerenciamento dos modelos locais de IA", "Audita runtimes neurais e arquivos de pesos .onnx/.tflite presentes em models/local_ai/.", "engine/local_ai_bridge.py", "inspecionar_capacidade_ia_local", "funcao_python"),
     _spec("B.20", "B", "Integração com ONNX Runtime e TensorFlow Lite", "Executa inferência neural local via ONNX Runtime / TFLite quando runtime e pesos existem (sem simular IA).", "engine/local_ai_bridge.py", "executar_inferencia_ia_local_se_disponivel", "funcao_python", modo_execucao="parcial_dependencia_opcional", obs="Executável se runtime (onnxruntime/tflite_runtime) e arquivo em models/local_ai/ estiverem instalados; MediaPipe já utiliza seus .tflite nativamente."),
+    _spec("B.21", "B", "Extração de âncoras faciais dos 478 marcos", "Calcula âncoras normalizadas de testa, olheiras, pés de galinha, zigomático, nasolabial, mandíbula, queixo, pescoço e identidade fixa a partir da malha FaceMesh.", "engine/vision_mediapipe.py", "extrair_ancoras_478_norm", "funcao_python"),
 
     # ==========================================================================
     # C. SISTEMA AUTOMÁTICO DE MÁSCARAS (1..25)
@@ -158,6 +162,7 @@ CATALOGO_CURADO: List[Dict[str, Any]] = [
     _spec("C.23", "C", "Sistema de transparência e visualização", "Controla visibilidade, camadas, opacidade, modo colorido/contorno/sobreposto e pintura opcional no canvas.", "app/masks_manager.py", "ConfiguracaoMascara", "classe_python"),
     _spec("C.24", "C", "Sistema de correção manual", "Gerencia pincéis de adição/remoção, reposicionamento, bloqueio e pilha desfazer/refazer opcional das máscaras.", "app/masks_manager.py", "GerenciadorMascaras", "classe_python"),
     _spec("C.25", "C", "Sistema de validação das máscaras", "Filtra máscaras ativas, protege áreas bloqueadas e garante parâmetros de segurança antes do motor.", "engine/age_model.py", "validar_e_filtrar_mascaras", "funcao_python"),
+    _spec("C.26", "C", "Mapas espaciais de zonas faciais por marcos", "Gera pesos contínuos de testa/glabela, periorbital, bochechas, sulco nasolabial, mandíbula/queixo, pescoço e núcleo ocular/nasal/labial protegido.", "engine/segmentation.py", "extrair_zonas_e_ancoras_faciais", "funcao_python"),
 
     # ==========================================================================
     # D. ESQUELETO, ARTICULAÇÕES E ANATOMIA (1..17)
@@ -179,6 +184,7 @@ CATALOGO_CURADO: List[Dict[str, Any]] = [
     _spec("D.15", "D", "Sistema de exclusão temporária de pontos", "Marca um ponto articular como excluído temporariamente sem apagar sua definição oficial.", "app/joints_manager.py", "GerenciadorArticulacoes.excluir_ponto", "funcao_python"),
     _spec("D.16", "D", "Sistema de restauração dos pontos", "Restaura os 19 pontos anatômicos originais definidos em anatomical_definitions.py.", "app/joints_manager.py", "GerenciadorArticulacoes.carregar_padroes", "funcao_python"),
     _spec("D.17", "D", "Sistema de validação anatômica", "Valida e filtra apenas articulações ativas dentro das coordenadas [0..1] para o motor.", "engine/age_model.py", "validar_e_filtrar_articulacoes", "funcao_python"),
+    _spec("D.18", "D", "Mapa oficial de ossos anatômicos", "Mapeamento completo das regiões corporais e musculares para pares (Junta A, Junta B) do esqueleto.", "engine/body_proportions.py", "MAPA_OSSOS_CORPORAIS_OFICIAIS", "constante_python"),
 
     # ==========================================================================
     # E. TRANSFORMAÇÃO POR IDADE (1..20)
@@ -220,6 +226,8 @@ CATALOGO_CURADO: List[Dict[str, Any]] = [
     _spec("F.11", "F", "Tratamento de cabelos grisalhos", "Detecta regiões capilares e fios brancos/brilho especular para redução ou prateamento progressivo.", "engine/segmentation.py", "detectar_regioes_capilares", "funcao_python"),
     _spec("F.12", "F", "Ajuste de brilho e textura capilar", "Preserva brilho especular natural e aplica máscara passa-alta sobre o cabelo.", "engine/hair_engine.py", "executar_motor_cabelo", "trecho_python", marcadores=("if definicao > 0.01", "brilho_especular")),
     _spec("F.13", "F", "Avaliador de qualidade facial", "Mede preservação de poros, SSIM/identidade estrutural, suavidade de transições e iluminação.", "engine/quality_evaluator.py", "avaliar_qualidade_transformacao", "funcao_python"),
+    _spec("F.14", "F", "Decomposição fotométrica facial em 3 escalas", "Separa poros finos, sulcos/rugas médios e iluminação/tônus macro por banda espacial em CPU.", "engine/facial_rejuvenation.py", "calcular_decomposicao_fotometrica_3_escalas", "funcao_python"),
+    _spec("F.15", "F", "Campo contínuo IDW de deformação facial por marcos", "Aplica remapeamento contínuo guiado por âncoras de mandíbula, zigomático, queixo e pescoço travando olhos, nariz e lábios.", "engine/facial_rejuvenation.py", "aplicar_deformacao_facial_por_marcos", "funcao_python"),
 
     # ==========================================================================
     # G. PROCESSAMENTO E QUALIDADE DE IMAGEM (1..15)
@@ -239,6 +247,8 @@ CATALOGO_CURADO: List[Dict[str, Any]] = [
     _spec("G.13", "G", "Controle de nitidez", "Controla ganho de microdetalhes de olhos/lábios com teto seguro anti-artefato.", "engine/detail_reconstruction.py", "executar_reconstrucao_detalhes", "trecho_python", marcadores=("nitidez_base =", "suavizacao_transicoes")),
     _spec("G.14", "G", "Controle de textura", "Preserva poros na banda de alta frequência durante a reconstrução facial e cutânea.", "engine/facial_rejuvenation.py", "separar_frequencias_faciais", "funcao_python"),
     _spec("G.15", "G", "Controle de ruído", "Controla suavização bilateral preservando bordas e evitando aspecto artificial.", "engine/skin_reconstruction.py", "filtro_bilateral_preservando_poros", "funcao_python"),
+    _spec("G.16", "G", "Redimensionamento adaptativo de trabalho", "Reduz proporcionalmente fotos muito grandes para o teto do perfil CPU antes de alocar grades float32.", "engine/age_model.py", "redimensionar_trabalho_adaptativo", "funcao_python"),
+    _spec("G.17", "G", "Liberação progressiva de buffers RAM", "Executa coleta controlada de buffers intermediários entre etapas pesadas para reduzir pico de RAM.", "engine/age_model.py", "liberar_buffers_cpu", "funcao_python"),
 
     # ==========================================================================
     # H. RESTRIÇÕES E REGRAS DE PROCESSAMENTO (1..16)
@@ -276,6 +286,10 @@ CATALOGO_CURADO: List[Dict[str, Any]] = [
     _spec("I.11", "I", "Gerenciamento de CPU", "Redimensiona fotografias grandes antes da análise MediaPipe para proteção da CPU móvel.", "engine/vision_mediapipe.py", "_redimensionar_para_analise", "funcao_python"),
     _spec("I.12", "I", "Controle de tempo de processamento", "Mede tempo de execução de cada etapa em milissegundos no pipeline e nos testes.", "app/engines_manager.py", "GerenciadorMotores.testar_modulo", "funcao_python"),
     _spec("I.13", "I", "Configurações dos modelos locais", "Catálogo de modelos locais viáveis e incompatíveis em CPU Android + dependências APK.", "engine/local_ai_bridge.py", "MODELOS_IA_LOCAL_AVALIADOS", "constante_python"),
+    _spec("I.14", "I", "Resolução e blocos por perfil CPU Android", "Resolve e valida o perfil ativo de desempenho/memória para execução em CPU Android.", "engine/age_model.py", "obter_perfil_cpu_android", "funcao_python"),
+    _spec("I.15", "I", "Controle de threads OpenCV em CPU", "Configura com segurança o número máximo de threads CPU (cv2.setNumThreads) evitando sobrecarga.", "engine/age_model.py", "configurar_threads_cpu_android", "funcao_python"),
+    _spec("I.16", "I", "Persistência do perfil CPU Android", "Salva o perfil CPU ativo e ajustes de blocos/threads em storage/engines_config.json.", "app/engines_manager.py", "GerenciadorMotores.salvar_perfil_cpu", "funcao_python"),
+    _spec("I.17", "I", "Benchmark real de otimização CPU", "Executa teste real com tracemalloc comparando tempo, pico de RAM e blocos dos perfis CPU.", "app/engines_manager.py", "GerenciadorMotores.testar_otimizacao_cpu", "funcao_python"),
 
     # ==========================================================================
     # J. RELATÓRIOS, HISTÓRICO E VERSÕES (1..12)

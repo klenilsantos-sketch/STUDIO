@@ -57,6 +57,24 @@ def formatar_relatorio_tecnico_texto(relatorio_tecnico: Dict[str, Any]) -> str:
         f"Resolução original: {relatorio_tecnico.get('resolucao_original', '-')}",
         f"Resolução final: {relatorio_tecnico.get('resolucao_final', '-')}",
         f"Tempo de processamento: {relatorio_tecnico.get('tempo_processamento_ms', 0)} ms",
+        f"Pico de memória RAM (tracemalloc): {relatorio_tecnico.get('pico_memoria_kb', '-')} KB",
+    ]
+    perfil_cpu = relatorio_tecnico.get("perfil_cpu_aplicado")
+    otim_cpu = relatorio_tecnico.get("otimizacao_cpu")
+    if isinstance(perfil_cpu, dict) or isinstance(otim_cpu, dict):
+        p_id = (perfil_cpu or {}).get("id", "equilibrado_cpu")
+        p_nome = (perfil_cpu or {}).get("nome", p_id)
+        blocos = (otim_cpu or {}).get("blocos_processados", "-")
+        bloco_px = (otim_cpu or {}).get("tamanho_bloco_px", (perfil_cpu or {}).get("tamanho_bloco_px", "-"))
+        threads = (otim_cpu or {}).get("threads_configuradas", (perfil_cpu or {}).get("num_threads_cpu", "-"))
+        redim_trab = (otim_cpu or {}).get("foi_redimensionada_trabalho", False)
+        buffers = (otim_cpu or {}).get("buffers_liberados_total", 0)
+        linhas.append(
+            f"Otimização CPU Android: perfil={p_id} ({p_nome}) | blocos={blocos} ({bloco_px}px) | "
+            f"threads={threads} | redimensionamento_adaptativo={redim_trab} | buffers_liberados={buffers}"
+        )
+
+    linhas.extend([
         f"Bibliotecas utilizadas: {', '.join(relatorio_tecnico.get('bibliotecas_utilizadas', []))}",
         f"Versões efetivas: {json.dumps(relatorio_tecnico.get('versoes_efetivas', {}), ensure_ascii=False)}",
         f"Arquivos executados: {', '.join(relatorio_tecnico.get('arquivos_executados', []))}",
@@ -64,7 +82,7 @@ def formatar_relatorio_tecnico_texto(relatorio_tecnico: Dict[str, Any]) -> str:
         f"Máscaras utilizadas: {', '.join(relatorio_tecnico.get('mascaras_utilizadas', [])) or 'Nenhuma'}",
         f"Articulações utilizadas: {', '.join(relatorio_tecnico.get('articulacoes_utilizadas', [])) or 'Nenhuma'}",
         "Operações geométricas realizadas:",
-    ]
+    ])
     for op in relatorio_tecnico.get("operacoes_geometricas_realizadas", []):
         linhas.append(f"  - {op}")
 
@@ -88,6 +106,30 @@ def formatar_relatorio_tecnico_texto(relatorio_tecnico: Dict[str, Any]) -> str:
                 f"  - Consistência de iluminação: {aval.get('consistencia_iluminacao', '-')}",
                 f"  - Pixels bloqueados alterados: {aval.get('pixels_bloqueados_alterados', 0)}",
             ]
+        )
+
+    fac_res = relatorio_tecnico.get("transformacao_facial_resumo")
+    if isinstance(fac_res, dict):
+        zonas_str = ", ".join(fac_res.get("zonas_processadas") or []) or "Nenhuma"
+        linhas.append(
+            f"Transformação facial (Etapa 2): direção={fac_res.get('direcao_etaria', '-')} | "
+            f"âncoras={fac_res.get('fonte_ancoras', '-')} | zonas=[{zonas_str}] | "
+            f"px_fotométricos={fac_res.get('pixels_processados', 0)} | "
+            f"px_deformados_idw={fac_res.get('pixels_deformados', 0)}"
+        )
+
+    corp_res = relatorio_tecnico.get("transformacao_corporal_resumo")
+    if isinstance(corp_res, dict):
+        ossos_str = ", ".join(
+            f"{o.get('regiao', '?')}({o.get('angulo_graus', '-')}°)"
+            for o in (corp_res.get("ossos_ativos") or [])[:6]
+            if isinstance(o, dict)
+        ) or "Nenhum"
+        linhas.append(
+            f"Transformação corporal articulada (Etapa 3): fonte={corp_res.get('fonte_esqueleto', '-')} | "
+            f"ossos_reais={corp_res.get('total_ossos_reais', 0)} | "
+            f"protecao_fundo={corp_res.get('protecao_fundo_ativa', False)} "
+            f"({corp_res.get('pixels_fundo_protegidos', 0)} px) | ossos_ativos=[{ossos_str}]"
         )
 
     mp_res = relatorio_tecnico.get("mediapipe_resumo")
