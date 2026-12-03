@@ -961,7 +961,11 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                                       }`}
                                     >
                                       {mod.viavel_android_cpu ? 'Viável Android CPU' : 'Inviável Android CPU'} ·{' '}
-                                      {mod.presente_em_disco ? `Instalado (${mod.tamanho_real_mb} MB)` : 'Peso ausente'}
+                                      {mod.estado_peso === 'runtime_faltando' || mod.status_real === 'presente_sem_runtime'
+                                        ? `Presente (runtime faltando${mod.tamanho_real_mb ? `, ${mod.tamanho_real_mb} MB` : ''})`
+                                        : mod.presente_em_disco
+                                          ? `Presente (${mod.tamanho_real_mb} MB)`
+                                          : 'Ausente'}
                                     </span>
                                   </div>
                                   <div className="font-mono text-neutral-600 dark:text-slate-400">

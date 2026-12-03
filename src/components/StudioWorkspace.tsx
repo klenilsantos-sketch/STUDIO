@@ -37,8 +37,10 @@ import {
   type EtapaSequenciaId,
 } from '../data/anatomicalCatalog';
 import { StudioCanvas } from './StudioCanvas';
+import { BodyMaskEditor } from './BodyMaskEditor';
 import type {
   AgeProfile,
+  BodySelectionResult,
   CustomFunctionRecord,
   JointPointState,
   MaskLayerType,
@@ -103,6 +105,14 @@ interface StudioWorkspaceProps {
   onGenerate: () => void;
   onSaveFinalImage: () => void;
   onSaveToHistory: () => void;
+  photoHash: string;
+  bodySelection: BodySelectionResult | null;
+  isDetectingBodySelection: boolean;
+  isBodyEditorOpen: boolean;
+  onOpenBodyEditor: () => void;
+  onCloseBodyEditor: () => void;
+  onReanalyzeBodySelection: () => Promise<BodySelectionResult | null>;
+  onSaveBodySelectionManual: (finalSelection: BodySelectionResult) => Promise<void>;
 }
 
 export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
@@ -155,6 +165,14 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   onGenerate,
   onSaveFinalImage,
   onSaveToHistory,
+  photoHash,
+  bodySelection,
+  isDetectingBodySelection,
+  isBodyEditorOpen,
+  onOpenBodyEditor,
+  onCloseBodyEditor,
+  onReanalyzeBodySelection,
+  onSaveBodySelectionManual,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const bottomResultRef = useRef<HTMLElement | null>(null);
@@ -400,6 +418,30 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 </button>
                 <button
                   type="button"
+                  disabled={!imageElement || !bodySelection}
+                  onClick={onOpenBodyEditor}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[40px] text-sm font-semibold rounded-lg bg-blue-700 hover:bg-blue-800 disabled:opacity-50 text-white whitespace-nowrap"
+                >
+                  <SlidersHorizontal className="w-4 h-4" />
+                  {isDetectingBodySelection
+                    ? 'Selecionando corpo...'
+                    : 'Editar seleção corporal'}
+                  {bodySelection && (
+                    <span
+                      className={`px-1.5 py-0.5 rounded text-[11px] font-mono ${
+                        bodySelection.recusada
+                          ? 'bg-red-500 text-white'
+                          : bodySelection.alerta_revisao_manual || bodySelection.confianca_selecao < 0.6
+                            ? 'bg-amber-400 text-neutral-950'
+                            : 'bg-emerald-400 text-neutral-950'
+                      }`}
+                    >
+                      {Math.round(bodySelection.confianca_selecao * 100)}%
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
                   onClick={startGuidedMasks}
                   className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-lg bg-neutral-900 dark:bg-slate-100 text-white dark:text-slate-900 hover:opacity-90 whitespace-nowrap"
                 >
@@ -578,6 +620,26 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                     : ''}
                 </div>
               )}
+          </div>
+        )}
+        {photoImported && bodySelection && (bodySelection.recusada || bodySelection.alerta_revisao_manual || bodySelection.confianca_selecao < 0.6) && (
+          <div className="rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900 dark:text-amber-200">
+            <div>
+              <strong>
+                {bodySelection.recusada
+                  ? 'Seleção automática recusada ou incompleta:'
+                  : 'Revisão manual recomendada na seleção corporal:'}
+              </strong>{' '}
+              {bodySelection.motivo_recusa ||
+                `Confiança da seleção em ${Math.round(bodySelection.confianca_selecao * 100)}%. Ajuste o contorno ou juntas antes de gerar.`}
+            </div>
+            <button
+              type="button"
+              onClick={onOpenBodyEditor}
+              className="px-3 py-1.5 min-h-[36px] rounded-md bg-amber-600 hover:bg-amber-700 text-white font-semibold text-xs whitespace-nowrap"
+            >
+              Abrir editor guiado
+            </button>
           </div>
         )}
       </section>
@@ -1797,6 +1859,18 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           </div>
         )}
       </section>
+      {isBodyEditorOpen && imageElement && photoUrl && bodySelection && (
+        <BodyMaskEditor
+          imageElement={imageElement}
+          photoUrl={photoUrl}
+          photoHash={photoHash || bodySelection.hash_foto || 'foto_atual'}
+          initialSelection={bodySelection}
+          isReanalyzing={isDetectingBodySelection}
+          onReanalyzeAuto={onReanalyzeBodySelection}
+          onSaveAndClose={onSaveBodySelectionManual}
+          onCancel={onCloseBodyEditor}
+        />
+      )}
     </div>
   );
 };

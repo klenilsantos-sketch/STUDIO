@@ -165,6 +165,16 @@ CATALOGO_CURADO: List[Dict[str, Any]] = [
     _spec("C.24", "C", "Sistema de correção manual", "Gerencia pincéis de adição/remoção, reposicionamento, bloqueio e pilha desfazer/refazer opcional das máscaras.", "app/masks_manager.py", "GerenciadorMascaras", "classe_python"),
     _spec("C.25", "C", "Sistema de validação das máscaras", "Filtra máscaras ativas, protege áreas bloqueadas e garante parâmetros de segurança antes do motor.", "engine/age_model.py", "validar_e_filtrar_mascaras", "funcao_python"),
     _spec("C.26", "C", "Mapas espaciais de zonas faciais por marcos", "Gera pesos contínuos de testa/glabela, periorbital, bochechas, sulco nasolabial, mandíbula/queixo, pescoço e núcleo ocular/nasal/labial protegido.", "engine/segmentation.py", "extrair_zonas_e_ancoras_faciais", "funcao_python"),
+    _spec("C.27", "C", "Pipeline automático de seleção corporal (Camadas A–G)", "Orquestra pré-processamento EXIF/CLAHE, fusão multi-candidato, matting, limpeza morfológica, esqueleto e atribuição pixel->osso.", "engine/body_selection.py", "selecionar_corpo_automatico", "funcao_python"),
+    _spec("C.28", "C", "Geração de trimap para matting corporal", "Erode primeiro plano (7 px) e dilata fundo (9 px) marcando a zona incerta para GrabCut e PyMatting.", "engine/matting_refine.py", "gerar_trimap_selecao", "funcao_python"),
+    _spec("C.29", "C", "Refinamento de borda por GrabCut CPU", "Executa cv2.grabCut com GC_INIT_WITH_MASK (5 iterações) ou contraste cromático em fallback puro.", "engine/matting_refine.py", "refinar_borda_grabcut", "funcao_python"),
+    _spec("C.30", "C", "Refinamento alfa fino (PyMatting / Guided Filter)", "Estima alfa contínuo em cabelo e roupa solta usando PyMatting ou Guided/Bilateral Filter em CPU.", "engine/matting_refine.py", "refinar_alfa_matte", "funcao_python", modo_execucao="parcial_dependencia_opcional", obs="Usa PyMatting quando instalado ou Guided/Bilateral Filter OpenCV/Python puro como fallback."),
+    _spec("C.31", "C", "Segmentação local U2Net-human/Silueta CPU", "Executa rembg ou onnxruntime CPU exclusivamente com pesos locais em models/local_ai/ (sem downloads).", "engine/matting_refine.py", "executar_rembg_u2net_cpu", "funcao_python", modo_execucao="parcial_dependencia_opcional", obs="Executável quando rembg/onnxruntime e u2net_human_seg.onnx ou silueta.onnx estão presentes localmente."),
+    _spec("C.32", "C", "Refinamento regional interativo por pincel", "Recorta caixa ao redor dos traços 'É corpo'/'É fundo' e refina localmente via GrabCut.", "engine/matting_refine.py", "refinar_regiao_grabcut", "funcao_python"),
+    _spec("C.33", "C", "Gerenciador de máscara manual e persistência por foto", "Controla polígono de pontos ilimitados, histórico desfazer/refazer, validação sem auto-interseção e JSON por hash SHA-256.", "app/body_mask_manager.py", "GerenciadorSelecaoCorpo", "classe_python"),
+    _spec("C.34", "C", "Validação geométrica do polígono de seleção", "Garante >=3 vértices, área >1% e ausência de auto-interseção (Shapely ou teste exato de segmentos 2D).", "app/body_mask_manager.py", "validar_poligono_selecao", "funcao_python"),
+    _spec("C.35", "C", "Rasterização poligonal com suavização de borda (0–12 px)", "Converte contorno poligonal normalizado em mapa alfa contínuo [0..1] para isolar o motor de deformação.", "app/body_mask_manager.py", "rasterizar_poligono_para_mascara", "funcao_python"),
+    _spec("C.36", "C", "Persistência de seleção corporal por hash SHA-256", "Salva e carrega seleção completa (contorno, juntas, partes) em storage/body_selections/<hash>.json.", "app/body_mask_manager.py", "salvar_selecao_foto", "funcao_python"),
 
     # ==========================================================================
     # D. ESQUELETO, ARTICULAÇÕES E ANATOMIA (1..17)
@@ -187,6 +197,10 @@ CATALOGO_CURADO: List[Dict[str, Any]] = [
     _spec("D.16", "D", "Sistema de restauração dos pontos", "Restaura os 19 pontos anatômicos originais definidos em anatomical_definitions.py.", "app/joints_manager.py", "GerenciadorArticulacoes.carregar_padroes", "funcao_python"),
     _spec("D.17", "D", "Sistema de validação anatômica", "Valida e filtra apenas articulações ativas dentro das coordenadas [0..1] para o motor.", "engine/age_model.py", "validar_e_filtrar_articulacoes", "funcao_python"),
     _spec("D.18", "D", "Mapa oficial de ossos anatômicos", "Mapeamento completo das regiões corporais e musculares para pares (Junta A, Junta B) do esqueleto.", "engine/body_proportions.py", "MAPA_OSSOS_CORPORAIS_OFICIAIS", "constante_python"),
+    _spec("D.19", "D", "Detecção MoveNet SinglePose Thunder offline", "Executa movenet_singlepose_thunder.tflite localmente quando runtime TFLite e pesos existem.", "engine/skeleton_fusion.py", "executar_pose_movenet_tflite", "funcao_python", modo_execucao="parcial_dependencia_opcional", obs="Executável quando tflite_runtime/ai_edge_litert e movenet_singlepose_thunder.tflite estão presentes localmente."),
+    _spec("D.20", "D", "Detecção automática de vista posterior (costas)", "Identifica orientação de costas por inversão horizontal de ombros e profundidade Z para trocar esquerda/direita.", "engine/skeleton_fusion.py", "detectar_vista_costas", "funcao_python"),
+    _spec("D.21", "D", "Fusão de esqueletos MediaPipe + MoveNet", "Mede distância normalizada pela largura dos ombros, sinaliza baixa confiança >6% e oculta juntas com confiança <0.5.", "engine/skeleton_fusion.py", "fundir_juntas_esqueleto", "funcao_python"),
+    _spec("D.22", "D", "Atribuição contínua pixel -> osso e partes (Camada G)", "Classifica cada pixel da máscara final no segmento ósseo mais próximo e gera mapas suavizados por parte corporal.", "engine/skeleton_fusion.py", "atribuir_pixels_a_ossos", "funcao_python"),
 
     # ==========================================================================
     # E. TRANSFORMAÇÃO POR IDADE (1..20)
@@ -331,6 +345,8 @@ CATALOGO_CURADO: List[Dict[str, Any]] = [
     _spec("K.12", "K", "Editor de código", "Interface da Central de Personalização organizada por categorias e funções reais do projeto.", "src/components/CustomizationCenterPanel.tsx", "CustomizationCenterPanel", "funcao_ts", modo_execucao="interface_web_vite", obs="Interface React/TypeScript recarregada pelo navegador após reiniciar."),
     _spec("K.13", "K", "Sistema de notificações e mensagens", "Feedback de execução, erros e histórico de execuções aprovadas na interface.", "src/components/HistoryPanel.tsx", "HistoryPanel", "funcao_ts", modo_execucao="interface_web_vite", obs="Interface React/TypeScript recarregada pelo navegador após reiniciar."),
     _spec("K.14", "K", "Gerenciamento de configurações", "Inicialização Android Kivy com proteção contra falhas e restauração automática do ponto estável.", "app/main.py", "inicializar_com_protecao_recuperacao", "funcao_python"),
+    _spec("K.15", "K", "Editor interativo de seleção corporal em 3 etapas", "Modal guiado (Contorno ilimitado com lupa 3x + pincel GrabCut, Juntas guiadas, Partes) com pinça/zoom por toque.", "src/components/BodyMaskEditor.tsx", "BodyMaskEditor", "funcao_ts", modo_execucao="interface_web_vite", obs="Interface React/TypeScript recarregada pelo navegador após reiniciar."),
+    _spec("K.16", "K", "Utilitários e fallback CPU de seleção no navegador", "Calcula SHA-256 da fotografia, valida auto-interseção de polígono e executa fallback CPU quando Python carece de bibliotecas.", "src/engine/browserBodySelection.ts", "executarSelecaoCorporalNavegadorFallback", "funcao_ts", modo_execucao="interface_web_vite", obs="Interface React/TypeScript recarregada pelo navegador após reiniciar."),
 ]
 
 
@@ -349,6 +365,10 @@ def _classificar_arquivo_em_categoria(caminho_rel: str, simbolo: str) -> str:
         return "A"
     if caminho_rel == "engine/body_proportions.py":
         return "A"
+    if caminho_rel in ("engine/body_selection.py", "engine/matting_refine.py", "app/body_mask_manager.py"):
+        return "C"
+    if caminho_rel == "engine/skeleton_fusion.py":
+        return "D"
     if caminho_rel in ("engine/vision_mediapipe.py", "engine/local_ai_bridge.py"):
         if "mascara" in nome_l or "contorno" in nome_l or "muscular" in nome_l:
             return "C"

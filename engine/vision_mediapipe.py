@@ -352,91 +352,102 @@ def _detectar_multiplas_pessoas(rgb_ana: Any) -> Tuple[int, List[Dict[str, Any]]
     """
     if not TEM_MEDIAPIPE or mp is None or rgb_ana is None:
         return 0, [], []
+    if not hasattr(mp, "solutions") or not hasattr(mp.solutions, "face_detection"):
+        return 0, [], []
 
     altura, largura = int(rgb_ana.shape[0]), int(rgb_ana.shape[1])
     modelos_acionados: List[str] = ["face_detection_full_range_sparse.tflite"]
     caixas_rosto: List[Dict[str, float]] = []
 
-    with mp.solutions.face_detection.FaceDetection(
-        model_selection=1,
-        min_detection_confidence=0.45,
-    ) as fd:
-        res_fd = fd.process(rgb_ana)
-        if res_fd.detections:
-            for det in res_fd.detections:
-                bb = det.location_data.relative_bounding_box
-                score = float(det.score[0]) if det.score else 0.5
-                caixas_rosto.append(
-                    {
-                        "x": _clamp01(float(bb.xmin)),
-                        "y": _clamp01(float(bb.ymin)),
-                        "w": max(0.03, min(1.0, float(bb.width))),
-                        "h": max(0.03, min(1.0, float(bb.height))),
-                        "confianca": round(score, 3),
-                    }
-                )
+    try:
+        with mp.solutions.face_detection.FaceDetection(
+            model_selection=1,
+            min_detection_confidence=0.45,
+        ) as fd:
+            res_fd = fd.process(rgb_ana)
+            if res_fd.detections:
+                for det in res_fd.detections:
+                    bb = det.location_data.relative_bounding_box
+                    score = float(det.score[0]) if det.score else 0.5
+                    caixas_rosto.append(
+                        {
+                            "x": _clamp01(float(bb.xmin)),
+                            "y": _clamp01(float(bb.ymin)),
+                            "w": max(0.03, min(1.0, float(bb.width))),
+                            "h": max(0.03, min(1.0, float(bb.height))),
+                            "confianca": round(score, 3),
+                        }
+                    )
+    except Exception:
+        return 0, [], []
 
     if len(caixas_rosto) <= 1:
+        return len(caixas_rosto), [], modelos_acionados
+
+    if not hasattr(mp.solutions, "pose"):
         return len(caixas_rosto), [], modelos_acionados
 
     caixas_rosto.sort(key=lambda b: b["w"] * b["h"], reverse=True)
     pessoas: List[Dict[str, Any]] = []
     modelos_acionados.extend(["pose_detection.tflite", "pose_landmark_full.tflite"])
 
-    with mp.solutions.pose.Pose(
-        static_image_mode=True,
-        model_complexity=1,
-        enable_segmentation=False,
-        min_detection_confidence=LIMIAR_CONFIANCA_POSE,
-    ) as pose_roi:
-        for idx, rb in enumerate(caixas_rosto[:6]):
-            cx_r = rb["x"] + rb["w"] * 0.5
-            margem_lat = max(0.18, rb["w"] * 2.4)
-            x0 = max(0, int(math.floor((cx_r - margem_lat) * largura)))
-            x1 = min(largura, int(math.ceil((cx_r + margem_lat) * largura)))
-            y0 = max(0, int(math.floor((rb["y"] - rb["h"] * 0.6) * altura)))
-            y1 = altura
-            if x1 - x0 < 32 or y1 - y0 < 32:
-                continue
-            crop = np.ascontiguousarray(rgb_ana[y0:y1, x0:x1])
-            cw, ch = max(1, x1 - x0), max(1, y1 - y0)
-            res_p = pose_roi.process(crop)
-            pts_vis = 0
-            xs_c: List[float] = []
-            ys_c: List[float] = []
-            if res_p.pose_landmarks:
-                for lm in res_p.pose_landmarks.landmark:
-                    if float(getattr(lm, "visibility", 0.0)) >= LIMIAR_CONFIANCA_POSE:
-                        px = _clamp01((x0 + float(lm.x) * cw) / float(largura))
-                        py = _clamp01((y0 + float(lm.y) * ch) / float(altura))
-                        xs_c.append(px)
-                        ys_c.append(py)
-                        pts_vis += 1
-            caixa_corpo = (
-                {
-                    "x_min": round(min(xs_c), 4),
-                    "y_min": round(min(ys_c), 4),
-                    "x_max": round(max(xs_c), 4),
-                    "y_max": round(max(ys_c), 4),
-                }
-                if xs_c
-                else {
-                    "x_min": round(rb["x"], 4),
-                    "y_min": round(rb["y"], 4),
-                    "x_max": round(_clamp01(rb["x"] + rb["w"]), 4),
-                    "y_max": round(_clamp01(rb["y"] + rb["h"]), 4),
-                }
-            )
-            pessoas.append(
-                {
-                    "indice": idx + 1,
-                    "principal": idx == 0,
-                    "confianca": rb["confianca"],
-                    "marcos_pose_visiveis": pts_vis,
-                    "caixa_rosto": rb,
-                    "caixa_corpo": caixa_corpo,
-                }
-            )
+    try:
+        with mp.solutions.pose.Pose(
+            static_image_mode=True,
+            model_complexity=1,
+            enable_segmentation=False,
+            min_detection_confidence=LIMIAR_CONFIANCA_POSE,
+        ) as pose_roi:
+            for idx, rb in enumerate(caixas_rosto[:6]):
+                cx_r = rb["x"] + rb["w"] * 0.5
+                margem_lat = max(0.18, rb["w"] * 2.4)
+                x0 = max(0, int(math.floor((cx_r - margem_lat) * largura)))
+                x1 = min(largura, int(math.ceil((cx_r + margem_lat) * largura)))
+                y0 = max(0, int(math.floor((rb["y"] - rb["h"] * 0.6) * altura)))
+                y1 = altura
+                if x1 - x0 < 32 or y1 - y0 < 32:
+                    continue
+                crop = np.ascontiguousarray(rgb_ana[y0:y1, x0:x1])
+                cw, ch = max(1, x1 - x0), max(1, y1 - y0)
+                res_p = pose_roi.process(crop)
+                pts_vis = 0
+                xs_c: List[float] = []
+                ys_c: List[float] = []
+                if res_p.pose_landmarks:
+                    for lm in res_p.pose_landmarks.landmark:
+                        if float(getattr(lm, "visibility", 0.0)) >= LIMIAR_CONFIANCA_POSE:
+                            px = _clamp01((x0 + float(lm.x) * cw) / float(largura))
+                            py = _clamp01((y0 + float(lm.y) * ch) / float(altura))
+                            xs_c.append(px)
+                            ys_c.append(py)
+                            pts_vis += 1
+                caixa_corpo = (
+                    {
+                        "x_min": round(min(xs_c), 4),
+                        "y_min": round(min(ys_c), 4),
+                        "x_max": round(max(xs_c), 4),
+                        "y_max": round(max(ys_c), 4),
+                    }
+                    if xs_c
+                    else {
+                        "x_min": round(rb["x"], 4),
+                        "y_min": round(rb["y"], 4),
+                        "x_max": round(_clamp01(rb["x"] + rb["w"]), 4),
+                        "y_max": round(_clamp01(rb["y"] + rb["h"]), 4),
+                    }
+                )
+                pessoas.append(
+                    {
+                        "indice": idx + 1,
+                        "principal": idx == 0,
+                        "confianca": rb["confianca"],
+                        "marcos_pose_visiveis": pts_vis,
+                        "caixa_rosto": rb,
+                        "caixa_corpo": caixa_corpo,
+                    }
+                )
+    except Exception:
+        return len(caixas_rosto), pessoas, modelos_acionados
 
     return len(pessoas) if pessoas else len(caixas_rosto), pessoas, modelos_acionados
 
@@ -1186,73 +1197,132 @@ def detectar_anatomia_local(
     pessoas_rosto_count, pessoas_identificadas, modelos_multi = _detectar_multiplas_pessoas(rgb_ana)
     modelos_utilizados: List[str] = list(dict.fromkeys(modelos_multi))
 
-    # 1. Execução principal unificada via MediaPipe Holistic (100% offline com model_complexity=1)
+    # 1. Execução principal via MediaPipe Solutions (com try/except para 0.10.33 Tasks-only)
     pose_lms_raw = None
     face_lms_raw = None
     left_hand_raw = None
     right_hand_raw = None
     seg_mask_raw = None
     metodo_principal = "mediapipe_holistic"
+    tem_solutions = hasattr(mp, "solutions")
 
-    with mp.solutions.holistic.Holistic(
-        static_image_mode=True,
-        model_complexity=1,
-        enable_segmentation=incluir_segmentacao_corporal,
-        refine_face_landmarks=True,
-        min_detection_confidence=LIMIAR_CONFIANCA_POSE,
-    ) as holistic:
-        res_h = holistic.process(rgb_ana)
-        pose_lms_raw = res_h.pose_landmarks
-        face_lms_raw = res_h.face_landmarks
-        left_hand_raw = res_h.left_hand_landmarks
-        right_hand_raw = res_h.right_hand_landmarks
-        seg_mask_raw = getattr(res_h, "segmentation_mask", None)
-        modelos_utilizados.extend(["pose_detection.tflite", "pose_landmark_full.tflite", "hand_recrop.tflite"])
-        if face_lms_raw is not None:
-            modelos_utilizados.extend(["face_detection_short_range.tflite", "face_landmark_with_attention.tflite", "iris_landmark.tflite"])
-        if left_hand_raw is not None or right_hand_raw is not None:
-            modelos_utilizados.extend(["palm_detection_full.tflite", "hand_landmark_full.tflite", "handedness.tflite"])
-        if incluir_segmentacao_corporal and seg_mask_raw is not None:
-            modelos_utilizados.append("selfie_segmentation.tflite")
+    if tem_solutions and hasattr(mp.solutions, "holistic"):
+        try:
+            with mp.solutions.holistic.Holistic(
+                static_image_mode=True,
+                model_complexity=1,
+                enable_segmentation=incluir_segmentacao_corporal,
+                refine_face_landmarks=True,
+                min_detection_confidence=LIMIAR_CONFIANCA_POSE,
+            ) as holistic:
+                res_h = holistic.process(rgb_ana)
+                pose_lms_raw = res_h.pose_landmarks
+                face_lms_raw = res_h.face_landmarks
+                left_hand_raw = res_h.left_hand_landmarks
+                right_hand_raw = res_h.right_hand_landmarks
+                seg_mask_raw = getattr(res_h, "segmentation_mask", None)
+                modelos_utilizados.extend(["pose_detection.tflite", "pose_landmark_full.tflite", "hand_recrop.tflite"])
+                if face_lms_raw is not None:
+                    modelos_utilizados.extend(["face_detection_short_range.tflite", "face_landmark_with_attention.tflite", "iris_landmark.tflite"])
+                if left_hand_raw is not None or right_hand_raw is not None:
+                    modelos_utilizados.extend(["palm_detection_full.tflite", "hand_landmark_full.tflite", "handedness.tflite"])
+                if incluir_segmentacao_corporal and seg_mask_raw is not None:
+                    modelos_utilizados.append("selfie_segmentation.tflite")
+        except Exception:
+            metodo_principal = "mediapipe_tasks_ou_fallback"
+    else:
+        # MediaPipe 0.10.33 pode não possuir mp.solutions; tentar Tasks locais em models/local_ai/ sem baixar nada
+        metodo_principal = "mediapipe_tasks_local"
+        try:
+            if hasattr(mp, "tasks") and hasattr(mp.tasks, "vision"):
+                pasta_local_ai = os.path.join(
+                    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                    "models",
+                    "local_ai",
+                )
+                mp_img = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb_ana)
+                for nome_task in ("pose_landmarker_heavy.task", "pose_landmarker_full.task", "pose_landmarker_lite.task", "pose_landmarker.task"):
+                    arq_task = os.path.join(pasta_local_ai, nome_task)
+                    if os.path.isfile(arq_task) and hasattr(mp.tasks.vision, "PoseLandmarker"):
+                        opts = mp.tasks.vision.PoseLandmarkerOptions(
+                            base_options=mp.tasks.BaseOptions(model_asset_path=arq_task),
+                            output_segmentation_masks=incluir_segmentacao_corporal,
+                        )
+                        with mp.tasks.vision.PoseLandmarker.create_from_options(opts) as pl:
+                            res_t = pl.detect(mp_img)
+                            if getattr(res_t, "pose_landmarks", None):
+                                class _ProxyLms:
+                                    def __init__(self, lms: Any) -> None:
+                                        self.landmark = lms
+                                pose_lms_raw = _ProxyLms(res_t.pose_landmarks[0])
+                                modelos_utilizados.append(nome_task)
+                            if getattr(res_t, "segmentation_masks", None):
+                                seg_mask_raw = res_t.segmentation_masks[0].numpy_view()
+                        break
+                for nome_seg in ("selfie_segmenter.tflite", "selfie_multiclass_256x256.tflite"):
+                    arq_seg = os.path.join(pasta_local_ai, nome_seg)
+                    if seg_mask_raw is None and incluir_segmentacao_corporal and os.path.isfile(arq_seg) and hasattr(mp.tasks.vision, "ImageSegmenter"):
+                        opts_s = mp.tasks.vision.ImageSegmenterOptions(
+                            base_options=mp.tasks.BaseOptions(model_asset_path=arq_seg),
+                            output_confidence_masks=True,
+                        )
+                        with mp.tasks.vision.ImageSegmenter.create_from_options(opts_s) as seg_t:
+                            res_st = seg_t.segment(mp_img)
+                            confs = getattr(res_st, "confidence_masks", None)
+                            if confs:
+                                seg_mask_raw = 1.0 - confs[0].numpy_view() if len(confs) > 1 else confs[0].numpy_view()
+                                modelos_utilizados.append(nome_seg)
+                        break
+        except Exception:
+            pass
 
     # Fallback complementar: caso Holistic não encontre face em close-up extremo ou recorte de busto
-    if pose_lms_raw is None and face_lms_raw is None:
-        with mp.solutions.face_mesh.FaceMesh(
-            static_image_mode=True,
-            max_num_faces=1,
-            refine_landmarks=True,
-            min_detection_confidence=LIMIAR_CONFIANCA_POSE,
-        ) as face_mesh:
-            res_f = face_mesh.process(rgb_ana)
-            if res_f.multi_face_landmarks:
-                face_lms_raw = res_f.multi_face_landmarks[0]
-                metodo_principal = "mediapipe_face_mesh_complementar"
-                modelos_utilizados.extend(["face_detection_short_range.tflite", "face_landmark_with_attention.tflite"])
+    if pose_lms_raw is None and face_lms_raw is None and tem_solutions and hasattr(mp.solutions, "face_mesh"):
+        try:
+            with mp.solutions.face_mesh.FaceMesh(
+                static_image_mode=True,
+                max_num_faces=1,
+                refine_landmarks=True,
+                min_detection_confidence=LIMIAR_CONFIANCA_POSE,
+            ) as face_mesh:
+                res_f = face_mesh.process(rgb_ana)
+                if res_f.multi_face_landmarks:
+                    face_lms_raw = res_f.multi_face_landmarks[0]
+                    metodo_principal = "mediapipe_face_mesh_complementar"
+                    modelos_utilizados.extend(["face_detection_short_range.tflite", "face_landmark_with_attention.tflite"])
+        except Exception:
+            pass
 
-    if pose_lms_raw is None and left_hand_raw is None and right_hand_raw is None:
-        with mp.solutions.hands.Hands(
-            static_image_mode=True,
-            max_num_hands=2,
-            min_detection_confidence=LIMIAR_CONFIANCA_POSE,
-        ) as hands:
-            res_m = hands.process(rgb_ana)
-            if res_m.multi_hand_landmarks:
-                modelos_utilizados.extend(["palm_detection_full.tflite", "hand_landmark_full.tflite", "handedness.tflite"])
-                for idx, hl in enumerate(res_m.multi_hand_landmarks):
-                    lbl = ""
-                    if res_m.multi_handedness and idx < len(res_m.multi_handedness):
-                        lbl = res_m.multi_handedness[idx].classification[0].label.lower()
-                    if "left" in lbl and left_hand_raw is None:
-                        left_hand_raw = hl
-                    elif right_hand_raw is None:
-                        right_hand_raw = hl
+    if pose_lms_raw is None and left_hand_raw is None and right_hand_raw is None and tem_solutions and hasattr(mp.solutions, "hands"):
+        try:
+            with mp.solutions.hands.Hands(
+                static_image_mode=True,
+                max_num_hands=2,
+                min_detection_confidence=LIMIAR_CONFIANCA_POSE,
+            ) as hands:
+                res_m = hands.process(rgb_ana)
+                if res_m.multi_hand_landmarks:
+                    modelos_utilizados.extend(["palm_detection_full.tflite", "hand_landmark_full.tflite", "handedness.tflite"])
+                    for idx, hl in enumerate(res_m.multi_hand_landmarks):
+                        lbl = ""
+                        if res_m.multi_handedness and idx < len(res_m.multi_handedness):
+                            lbl = res_m.multi_handedness[idx].classification[0].label.lower()
+                        if "left" in lbl and left_hand_raw is None:
+                            left_hand_raw = hl
+                        elif right_hand_raw is None:
+                            right_hand_raw = hl
+        except Exception:
+            pass
 
-    if incluir_segmentacao_corporal and seg_mask_raw is None:
-        with mp.solutions.selfie_segmentation.SelfieSegmentation(model_selection=0) as selfie_seg:
-            res_s = selfie_seg.process(rgb_ana)
-            if getattr(res_s, "segmentation_mask", None) is not None:
-                seg_mask_raw = res_s.segmentation_mask
-                modelos_utilizados.append("selfie_segmentation.tflite")
+    if incluir_segmentacao_corporal and seg_mask_raw is None and tem_solutions and hasattr(mp.solutions, "selfie_segmentation"):
+        try:
+            with mp.solutions.selfie_segmentation.SelfieSegmentation(model_selection=0) as selfie_seg:
+                res_s = selfie_seg.process(rgb_ana)
+                if getattr(res_s, "segmentation_mask", None) is not None:
+                    seg_mask_raw = res_s.segmentation_mask
+                    modelos_utilizados.append("selfie_segmentation.tflite")
+        except Exception:
+            pass
 
     # 2. Contorno da pessoa e máscara corporal (separação do fundo)
     contorno_pessoa, mascara_corporal, seg_bin = _extrair_contorno_e_silhueta(seg_mask_raw, largura, altura)
@@ -1702,7 +1772,7 @@ def detectar_anatomia_local(
     face_lms_norm: List[Tuple[float, float]] = []
     if face_lms_raw is not None:
         face_lms_norm = [(_clamp01(float(lm.x)), _clamp01(float(lm.y))) for lm in face_lms_raw.landmark]
-    elif pose_lms_raw is not None and postura_sugerida != "costas":
+    elif pose_lms_raw is not None and postura_sugerida != "costas" and hasattr(mp, "solutions") and hasattr(mp.solutions, "face_mesh"):
         # Recorte automático da cabeça apenas quando o rosto aparenta estar voltado para a câmera e visível
         pts_head = [pose_pts[i] for i in range(11) if i in pose_pts and pose_pts[i][3]]
         if len(pts_head) >= 3:
@@ -1715,22 +1785,25 @@ def detectar_anatomia_local(
             if x1 - x0 >= 32 and y1 - y0 >= 32:
                 crop_rgb = np.ascontiguousarray(rgb_ana[y0:y1, x0:x1])
                 crop_w, crop_h = max(1, x1 - x0), max(1, y1 - y0)
-                with mp.solutions.face_mesh.FaceMesh(
-                    static_image_mode=True,
-                    max_num_faces=1,
-                    refine_landmarks=True,
-                    min_detection_confidence=LIMIAR_CONFIANCA_POSE,
-                ) as face_mesh:
-                    res_crop = face_mesh.process(crop_rgb)
-                    if res_crop.multi_face_landmarks:
-                        modelos_utilizados.extend(["face_detection_short_range.tflite", "face_landmark_with_attention.tflite", "iris_landmark.tflite"])
-                        face_lms_norm = [
-                            (
-                                _clamp01((x0 + float(lm.x) * crop_w) / largura),
-                                _clamp01((y0 + float(lm.y) * crop_h) / altura),
-                            )
-                            for lm in res_crop.multi_face_landmarks[0].landmark
-                        ]
+                try:
+                    with mp.solutions.face_mesh.FaceMesh(
+                        static_image_mode=True,
+                        max_num_faces=1,
+                        refine_landmarks=True,
+                        min_detection_confidence=LIMIAR_CONFIANCA_POSE,
+                    ) as face_mesh:
+                        res_crop = face_mesh.process(crop_rgb)
+                        if res_crop.multi_face_landmarks:
+                            modelos_utilizados.extend(["face_detection_short_range.tflite", "face_landmark_with_attention.tflite", "iris_landmark.tflite"])
+                            face_lms_norm = [
+                                (
+                                    _clamp01((x0 + float(lm.x) * crop_w) / largura),
+                                    _clamp01((y0 + float(lm.y) * crop_h) / altura),
+                                )
+                                for lm in res_crop.multi_face_landmarks[0].landmark
+                            ]
+                except Exception:
+                    pass
 
     face_landmarks_count = len(face_lms_norm)
     if face_lms_norm:

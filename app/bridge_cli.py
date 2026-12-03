@@ -33,17 +33,72 @@ RAIZ_PROJETO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if RAIZ_PROJETO not in sys.path:
     sys.path.insert(0, RAIZ_PROJETO)
 
+import tempfile
 from app.backup_manager import GerenciadorBackups
+from app.body_mask_manager import (
+    GerenciadorSelecaoCorpo,
+    calcular_hash_foto,
+    carregar_selecao_foto,
+    rasterizar_poligono_para_mascara,
+    salvar_selecao_foto,
+    validar_poligono_selecao,
+)
 from app.customization_center import CentralPersonalizacao
 from app.engines_manager import GerenciadorMotores
 from app.function_creator import CriadorFuncoes
 from app.history_manager import GerenciadorHistorico
+from app.joints_manager import GerenciadorArticulacoes
 from app.library_manager import GerenciadorBibliotecas
+from app.masks_manager import GerenciadorMascaras
 from app.zip_exporter import gerar_pacote_completo_zip
 from engine.age_engine import generate_age_image
 from engine.age_model import abrir_fotografia_pillow, salvar_fotografia_pillow
+from engine.body_selection import (
+    _abrir_rgb_uint8_original,
+    _limpar_e_extrair_contorno,
+    selecionar_corpo_automatico,
+)
+from engine.matting_refine import refinar_regiao_grabcut
+from engine.skeleton_fusion import _derivar_ossos_oficiais_ativos, atribuir_pixels_a_ossos, executar_camada_f_esqueleto
 from engine.vision_mediapipe import detectar_anatomia_local
 from models.age_profiles_generator import restaurar_perfil_original
+
+
+def _resolver_entrada_selecao(payload: Dict[str, Any]) -> tuple[Any, str | None, str | None]:
+    """
+    Resolve entrada de imagem para ações de seleção corporal (suporta matriz, caminho,
+    dataUrl/base64 com ou sem Pillow instalado). Retorna (imagem_ou_caminho, hash_foto, temp_path).
+    """
+    matriz = payload.get("imagem_matriz")
+    if isinstance(matriz, list) and len(matriz) > 0:
+        return matriz, payload.get("hash_foto") or calcular_hash_foto(matriz), None
+
+    b64 = payload.get("imagem_base64") or payload.get("dataUrl") or ""
+    if isinstance(b64, str) and b64.strip():
+        bruto = b64.split(",", 1)[1] if "," in b64 else b64
+        bytes_img = base64.b64decode(bruto)
+        hash_calc = payload.get("hash_foto") or calcular_hash_foto(bytes_img)
+        try:
+            return abrir_fotografia_pillow(io.BytesIO(bytes_img)), hash_calc, None
+        except RuntimeError:
+            tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".png")
+            tmp.write(bytes_img)
+            tmp.close()
+            return tmp.name, hash_calc, tmp.name
+
+    caminho_rel = payload.get("caminho_imagem")
+    if isinstance(caminho_rel, str) and caminho_rel.strip():
+        candidato = os.path.abspath(os.path.join(RAIZ_PROJETO, caminho_rel.lstrip("/")))
+        raiz_abs = os.path.abspath(RAIZ_PROJETO)
+        if not candidato.startswith(raiz_abs + os.sep) or not os.path.isfile(candidato):
+            raise ValueError("Caminho de imagem fora do diretório permitido ou inexistente.")
+        hash_calc = payload.get("hash_foto") or calcular_hash_foto(candidato)
+        try:
+            return abrir_fotografia_pillow(candidato), hash_calc, None
+        except RuntimeError:
+            return candidato, hash_calc, None
+
+    raise ValueError("Nenhuma imagem válida (imagem_base64, caminho_imagem ou imagem_matriz) foi fornecida.")
 
 
 def _decodificar_imagem_entrada(payload: Dict[str, Any]) -> Any:
@@ -112,6 +167,184 @@ def executar_acao(acao: str, payload: Dict[str, Any]) -> Any:
             img,
             incluir_segmentacao_corporal=bool(payload.get("incluir_segmentacao", True)),
         )
+
+    if acao == "selecionar_corpo_automatico":
+        entrada_img, hash_calc, tmp_path = _resolver_entrada_selecao(payload)
+        try:
+            cfg = dict(payload.get("config") or {})
+            cfg.setdefault("raiz_projeto", RAIZ_PROJETO)
+            if payload.get("perfil_cpu_id") or payload.get("perfil_cpu"):
+                cfg["perfil_cpu_id"] = payload.get("perfil_cpu_id") or payload.get("perfil_cpu")
+            if payload.get("postura_dica"):
+                cfg["postura_dica"] = payload["postura_dica"]
+            res = selecionar_corpo_automatico(entrada_img, cfg)
+            saida = res.to_dict(incluir_matrizes=bool(payload.get("incluir_matrizes", False)))
+            saida["hash_foto"] = hash_calc
+            return saida
+        finally:
+            if tmp_path and os.path.exists(tmp_path):
+                os.unlink(tmp_path)
+
+    if acao == "carregar_selecao_foto":
+        hash_foto = str(payload.get("hash_foto", ""))
+        return carregar_selecao_foto(hash_foto, raiz_projeto=RAIZ_PROJETO)
+
+    if acao == "salvar_mascara_corpo_manual":
+        hash_foto = str(payload.get("hash_foto", ""))
+        poligono = payload.get("contorno_poligono") or []
+        val = validar_poligono_selecao(poligono)
+        if not val["valido"]:
+            raise ValueError(" ".join(val["motivos"]))
+        suavizacao = max(0, min(12, int(payload.get("suavizacao_borda_px", 3))))
+        juntas = payload.get("articulacoes") or []
+        partes_resumo = payload.get("partes_resumo") or {}
+
+        res_orig = payload.get("resolucao_original") or [1080, 1440]
+        w_res = max(1, int(res_orig[0])) if len(res_orig) >= 2 else 1080
+        h_res = max(1, int(res_orig[1])) if len(res_orig) >= 2 else 1440
+        ger_sel = GerenciadorSelecaoCorpo(poligono, suavizacao_borda_px=suavizacao)
+        ger_masc = GerenciadorMascaras(w_res, h_res)
+        ger_art = GerenciadorArticulacoes()
+        sync = ger_sel.sincronizar_com_gerenciadores(
+            gerenciador_mascaras=ger_masc,
+            gerenciador_articulacoes=ger_art,
+            juntas_atualizadas=juntas,
+            partes_resumo=partes_resumo,
+        )
+
+        # Recalcula atribuição pixel -> osso quando houver dimensões compatíveis
+        if payload.get("recalcular_partes") and juntas:
+            lado_calc = 128
+            escala = lado_calc / float(max(w_res, h_res))
+            w_c = max(16, int(round(w_res * escala)))
+            h_c = max(16, int(round(h_res * escala)))
+            mask_c = rasterizar_poligono_para_mascara(poligono, w_c, h_c, suavizacao_borda_px=suavizacao)
+            res_g = atribuir_pixels_a_ossos(mask_c, juntas, w_c, h_c)
+            partes_resumo = res_g.get("partes_resumo") or partes_resumo
+
+        salvo = salvar_selecao_foto(
+            hash_foto,
+            {
+                "resolucao_original": [w_res, h_res],
+                "suavizacao_borda_px": suavizacao,
+                "contorno_poligono": poligono,
+                "articulacoes": juntas,
+                "ossos_ativos": sync["ossos_ativos"],
+                "vista_costas": bool(payload.get("vista_costas", False)),
+                "partes_resumo": partes_resumo,
+                "partes_tracos": payload.get("partes_tracos") or [],
+                "origem": str(payload.get("origem", "manual")),
+                "confianca_selecao": float(payload.get("confianca_selecao", 1.0)),
+            },
+            raiz_projeto=RAIZ_PROJETO,
+        )
+        return {
+            **salvo,
+            "validacao": val,
+            "sincronizacao": {
+                "ossos_ativos": sync["ossos_ativos"],
+                "articulacoes_ativas": len(sync["articulacoes_motor"]),
+            },
+        }
+
+    if acao == "refinar_regiao_grabcut":
+        entrada_img, _, tmp_path = _resolver_entrada_selecao(payload)
+        try:
+            rgb_orig, w_orig, h_orig, _ = _abrir_rgb_uint8_original(entrada_img)
+            # Trabalha em lado máximo 256 para resposta rápida interativa
+            h_trab = len(rgb_orig) if isinstance(rgb_orig, list) else int(rgb_orig.shape[0])
+            w_trab = (len(rgb_orig[0]) if h_trab > 0 else 1) if isinstance(rgb_orig, list) else int(rgb_orig.shape[1])
+            poligono = payload.get("contorno_poligono") or []
+            if poligono and len(poligono) >= 3:
+                mask_atual = rasterizar_poligono_para_mascara(poligono, w_trab, h_trab, suavizacao_borda_px=0)
+            else:
+                mask_atual = [[0.0] * w_trab for _ in range(h_trab)]
+            tracos = payload.get("tracos") or []
+            res_ref = refinar_regiao_grabcut(rgb_orig, mask_atual, tracos, iteracoes=int(payload.get("iteracoes", 4)))
+            res_limp = _limpar_e_extrair_contorno(res_ref["mascara_refinada"])
+            return {
+                "contorno_poligono": res_limp["contorno_norm"],
+                "caixa_norm": res_limp["caixa_norm"],
+                "regiao_caixa": res_ref.get("regiao_caixa"),
+                "metodo": res_ref.get("metodo"),
+                "tracos_aplicados": res_ref.get("tracos_aplicados", 0),
+                "resolucao_original": [w_orig, h_orig],
+            }
+        finally:
+            if tmp_path and os.path.exists(tmp_path):
+                os.unlink(tmp_path)
+
+    if acao == "detectar_esqueleto_fusao":
+        entrada_img, hash_calc, tmp_path = _resolver_entrada_selecao(payload)
+        try:
+            rgb_orig, _, _, _ = _abrir_rgb_uint8_original(entrada_img)
+            res_f = executar_camada_f_esqueleto(
+                rgb_orig,
+                perfil_cpu_id=str(payload.get("perfil_cpu_id", "equilibrado_cpu")),
+                postura_dica=payload.get("postura_dica"),
+                raiz_projeto=RAIZ_PROJETO,
+            )
+            return {
+                "hash_foto": hash_calc,
+                "juntas": res_f["juntas"],
+                "ossos_ativos": res_f["ossos_ativos"],
+                "vista_costas": res_f["vista_costas"],
+                "postura_sugerida": res_f["postura_sugerida"],
+                "executou_mediapipe": res_f["executou_mediapipe"],
+                "executou_movenet": res_f["executou_movenet"],
+                "motivo_mediapipe": res_f["motivo_mediapipe"],
+                "motivo_movenet": res_f["motivo_movenet"],
+            }
+        finally:
+            if tmp_path and os.path.exists(tmp_path):
+                os.unlink(tmp_path)
+
+    if acao == "salvar_juntas_manuais":
+        hash_foto = str(payload.get("hash_foto", ""))
+        juntas = payload.get("articulacoes") or []
+        juntas_mapa = {
+            str(j["id_ponto"]): {
+                **j,
+                "visivel": bool(j.get("visivel", not j.get("excluido", False))),
+                "excluido": not bool(j.get("visivel", not j.get("excluido", False))),
+            }
+            for j in juntas
+            if isinstance(j, dict) and j.get("id_ponto")
+        }
+        ossos_ativos = _derivar_ossos_oficiais_ativos(juntas_mapa)
+        existente = carregar_selecao_foto(hash_foto, raiz_projeto=RAIZ_PROJETO)
+        base = existente.get("selecao") or {}
+        salvo = salvar_selecao_foto(
+            hash_foto,
+            {
+                **base,
+                "articulacoes": list(juntas_mapa.values()),
+                "ossos_ativos": ossos_ativos,
+                "vista_costas": bool(payload.get("vista_costas", base.get("vista_costas", False))),
+                "origem": "manual_juntas",
+            },
+            raiz_projeto=RAIZ_PROJETO,
+        )
+        return {**salvo, "ossos_ativos": ossos_ativos}
+
+    if acao == "testar_selecao_corpo":
+        caminho_teste = payload.get("caminho_imagem") or "src/assets/images/sample_frontal_person_1796297154176.jpg"
+        entrada_img, hash_calc, tmp_path = _resolver_entrada_selecao({"caminho_imagem": caminho_teste})
+        try:
+            res = selecionar_corpo_automatico(entrada_img, {"perfil_cpu_id": str(payload.get("perfil_cpu_id", "equilibrado_cpu")), "raiz_projeto": RAIZ_PROJETO})
+            return {
+                "ok": res.sucesso,
+                "aprovado": bool(res.sucesso),
+                "hash_foto": hash_calc,
+                "confianca_selecao": res.confianca_selecao,
+                "total_pontos_contorno": len(res.contorno_poligono),
+                "total_ossos_ativos": len(res.ossos_ativos),
+                "partes_detectadas": list(res.partes_resumo.keys()),
+                "relatorio": res.relatorio,
+            }
+        finally:
+            if tmp_path and os.path.exists(tmp_path):
+                os.unlink(tmp_path)
 
     if acao == "processar_imagem_python":
         img = _decodificar_imagem_entrada(payload)

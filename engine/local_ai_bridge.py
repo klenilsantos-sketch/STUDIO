@@ -51,6 +51,33 @@ MODELOS_IA_LOCAL_AVALIADOS: List[Dict[str, Any]] = [
         "descricao": "Isola fios capilares com alta precisão para tingimento, prateamento e realce sem vazar para testa ou fundo.",
     },
     {
+        "id": "movenet_singlepose_thunder",
+        "nome": "MoveNet SinglePose Thunder (TFLite CPU)",
+        "arquivo_esperado": "movenet_singlepose_thunder.tflite",
+        "caminho_esperado": "models/local_ai/movenet_singlepose_thunder.tflite",
+        "licenca": "Apache 2.0",
+        "formato": ".tflite (17 articulações corporais de alta precisão em 256x256)",
+        "tamanho_estimado_mb": 12.6,
+        "ram_estimada_mb": 65,
+        "viavel_android_cpu": True,
+        "quantizacao_recomendada": "TFLite INT8 / FP16 nativo para CPU ARM64",
+        "descricao": "Estima 17 pontos anatômicos do corpo em postura frontal, lateral, sentada ou de costas para fusão com o esqueleto.",
+    },
+    {
+        "id": "u2net_human_seg_onnx",
+        "nome": "U2Net Human Seg / Silueta (ONNX CPU)",
+        "arquivo_esperado": "u2net_human_seg.onnx",
+        "arquivos_alternativos": ["silueta.onnx"],
+        "caminho_esperado": "models/local_ai/u2net_human_seg.onnx",
+        "licenca": "Apache 2.0 / MIT",
+        "formato": ".onnx (máscara contínua pessoa vs fundo 320x320 em CPU)",
+        "tamanho_estimado_mb": 176.0,
+        "ram_estimada_mb": 280,
+        "viavel_android_cpu": True,
+        "quantizacao_recomendada": "Preferir silueta.onnx (~43 MB) ou u2net_human_seg quantizado em dispositivos com <= 4 GB RAM",
+        "descricao": "Segmenta silhueta humana completa (incluindo roupas e contorno corporal) localmente via rembg ou onnxruntime.",
+    },
+    {
         "id": "realesrgan_compact_onnx",
         "nome": "Real-ESRGAN Compacto (realesr-general-x4v3)",
         "arquivo_esperado": "realesr-general-x4v3.onnx",
@@ -111,6 +138,8 @@ MATRIZ_ESTADO_CAPACIDADES: Dict[str, List[str]] = {
     "depende_de_modelos_adicionais": [
         "Segmentação multiclasse de 6 classes em TFLite (requer selfie_multiclass_256x256.tflite em models/local_ai/ + tflite_runtime/ai_edge_litert).",
         "Segmentação capilar dedicada em TFLite (requer hair_segmenter.tflite em models/local_ai/ + tflite_runtime/ai_edge_litert).",
+        "Detecção de 17 articulações via MoveNet SinglePose Thunder (requer movenet_singlepose_thunder.tflite em models/local_ai/ + tflite_runtime/ai_edge_litert).",
+        "Segmentação humana contínua U2Net/Silueta (requer u2net_human_seg.onnx ou silueta.onnx em models/local_ai/ + onnxruntime/rembg).",
         "Restauração auxiliar ONNX por blocos (requer realesr-general-x4v3.onnx ou GFPGANv1.4.onnx em models/local_ai/ + onnxruntime).",
     ],
     "incompativel_com_hardware_cpu_android": [
@@ -163,23 +192,36 @@ def inspecionar_capacidade_ia_local(raiz_projeto: Optional[str] = None) -> Dict[
     modelos_avaliados_detalhados: List[Dict[str, Any]] = []
     for item in MODELOS_IA_LOCAL_AVALIADOS:
         arq_esp = str(item.get("arquivo_esperado", ""))
+        alts = [str(a) for a in item.get("arquivos_alternativos", [])]
         disco = arquivos_em_disco.get(arq_esp)
+        arquivo_detectado = arq_esp
+        if disco is None:
+            for alt in alts:
+                if alt in arquivos_em_disco:
+                    disco = arquivos_em_disco[alt]
+                    arquivo_detectado = alt
+                    break
         presente = disco is not None
         if not item.get("viavel_android_cpu", False) and item.get("id") == "difusao_sam_hrfae_fran":
             status_real = "incompativel_cpu_android"
+            estado_peso = "incompativel"
         elif presente:
-            eh_onnx = arq_esp.endswith(".onnx")
+            eh_onnx = arquivo_detectado.endswith(".onnx")
             rt_ok = tem_onnx if eh_onnx else tem_tflite
             status_real = "disponivel_em_disco" if rt_ok else "presente_sem_runtime"
+            estado_peso = "presente" if rt_ok else "runtime_faltando"
         else:
             status_real = "aguardando_arquivo_pesos"
+            estado_peso = "ausente"
 
         modelos_avaliados_detalhados.append(
             {
                 **item,
+                "arquivo_detectado": arquivo_detectado if presente else arq_esp,
                 "presente_em_disco": presente,
                 "tamanho_real_mb": disco["tamanho_mb"] if disco else 0.0,
                 "status_real": status_real,
+                "estado_peso": estado_peso,
             }
         )
 

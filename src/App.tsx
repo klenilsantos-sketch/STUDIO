@@ -7,6 +7,10 @@ import {
 } from './data/anatomicalCatalog';
 import { executarMotorGeometricoNavegador } from './engine/browserCpuEngine';
 import { detectarAnatomiaMediaPipeNavegador } from './engine/browserMediaPipeVision';
+import {
+  calcularHashSha256DataUrl,
+  executarSelecaoCorporalNavegadorFallback,
+} from './engine/browserBodySelection';
 import { StudioWorkspace } from './components/StudioWorkspace';
 import { ReportsPanel } from './components/ReportsPanel';
 import { HistoryPanel } from './components/HistoryPanel';
@@ -14,6 +18,7 @@ import { CustomizationCenterPanel } from './components/CustomizationCenterPanel'
 import { SettingsPanel } from './components/SettingsPanel';
 import type {
   AgeProfile,
+  BodySelectionResult,
   CpuProfileConfig,
   CustomFunctionRecord,
   EngineModuleConfig,
@@ -91,6 +96,11 @@ export default function App() {
   });
   const autoDetectedForUrlRef = useRef<string | null>(null);
   const pythonVisionUnavailableRef = useRef<boolean>(false);
+  const [photoHash, setPhotoHash] = useState<string>('');
+  const [bodySelection, setBodySelection] = useState<BodySelectionResult | null>(null);
+  const [isDetectingBodySelection, setIsDetectingBodySelection] = useState<boolean>(false);
+  const [isBodyEditorOpen, setIsBodyEditorOpen] = useState<boolean>(false);
+  const autoBodySelectionForUrlRef = useRef<string | null>(null);
   const [progressPct, setProgressPct] = useState<number>(0);
   const [progressText, setProgressText] = useState<string>('Pronto para processar');
   const [technicalReport, setTechnicalReport] = useState<TechnicalReport | null>(null);
@@ -198,7 +208,11 @@ export default function App() {
     setMasks(criarEstadoInicialMascaras());
     setJoints(ARTICULACOES_INICIAIS.map((j) => ({ ...j })));
     setVisionAnalysis(null);
+    setBodySelection(null);
+    setPhotoHash('');
+    setIsBodyEditorOpen(false);
     autoDetectedForUrlRef.current = null;
+    autoBodySelectionForUrlRef.current = null;
   };
 
   const handleSelectPhotoFile = (file: File) => {
@@ -628,6 +642,165 @@ export default function App() {
     [],
   );
 
+  const applyBodySelectionToState = useCallback(
+    (sel: BodySelectionResult) => {
+      setBodySelection(sel);
+
+      if (sel.vista_costas) {
+        setPosture((prev) => (prev === 'frente' ? 'costas' : prev));
+      }
+
+      if (Array.isArray(sel.articulacoes) && sel.articulacoes.length > 0) {
+        const selJointMap = new Map(sel.articulacoes.map((j) => [j.id_ponto, j]));
+        setJoints((prev) =>
+          prev.map((j) => {
+            if (j.bloqueado) return j;
+            const sj = selJointMap.get(j.id_ponto);
+            if (!sj) return j;
+            return {
+              ...j,
+              x: Number(Math.max(0, Math.min(1, sj.x)).toFixed(4)),
+              y: Number(Math.max(0, Math.min(1, sj.y)).toFixed(4)),
+              confianca: sj.confianca ?? j.confianca,
+              identificado: sj.visivel !== false,
+              excluido: sj.visivel === false || Boolean(sj.excluido),
+            };
+          }),
+        );
+      }
+
+      if (Array.isArray(sel.contorno_poligono) && sel.contorno_poligono.length >= 3) {
+        const xs = sel.contorno_poligono.map((p) => p[0]);
+        const ys = sel.contorno_poligono.map((p) => p[1]);
+        const minX = Math.min(...xs);
+        const maxX = Math.max(...xs);
+        const minY = Math.min(...ys);
+        const maxY = Math.max(...ys);
+        const step = Math.max(1, Math.floor(sel.contorno_poligono.length / 28));
+        const strokes = sel.contorno_poligono
+          .filter((_, idx) => idx % step === 0)
+          .map((p) => ({ x: p[0], y: p[1], r: 24, tipo: 'adicionar' as const }));
+
+        setMasks((prev) => {
+          const next = { ...prev };
+          const corp = next.mascara_corporal;
+          if (corp && !corp.bloqueada) {
+            next.mascara_corporal = {
+              ...corp,
+              ativa: true,
+              concluida: false,
+              origem: sel.origem || 'selecao_corporal',
+              confianca: sel.confianca_selecao,
+              suavizacao_borda: sel.suavizacao_borda_px ?? corp.suavizacao_borda,
+              centro_x: Number(((minX + maxX) / 2).toFixed(4)),
+              centro_y: Number(((minY + maxY) / 2).toFixed(4)),
+              raio_x: Number(Math.max(0.08, (maxX - minX) / 2).toFixed(4)),
+              raio_y: Number(Math.max(0.12, (maxY - minY) / 2).toFixed(4)),
+              tracos: strokes,
+            };
+          }
+          for (const [partId, summary] of Object.entries(sel.partes_resumo || {})) {
+            const existing = next[partId];
+            if (!existing || existing.bloqueada) continue;
+            const cx = (summary.caixa_norm.x_min + summary.caixa_norm.x_max) / 2;
+            const cy = (summary.caixa_norm.y_min + summary.caixa_norm.y_max) / 2;
+            const rx = Math.max(0.03, (summary.caixa_norm.x_max - summary.caixa_norm.x_min) / 2);
+            const ry = Math.max(0.03, (summary.caixa_norm.y_max - summary.caixa_norm.y_min) / 2);
+            const manualStrokes = (sel.partes_tracos || [])
+              .filter((t) => t.id_regiao === partId)
+              .map((t) => ({ x: t.x, y: t.y, r: t.r, tipo: 'adicionar' as const }));
+            if (existing.origem !== 'manual' || manualStrokes.length > 0) {
+              next[partId] = {
+                ...existing,
+                ativa: true,
+                origem: manualStrokes.length > 0 ? 'manual' : 'selecao_corporal',
+                centro_x: Number(cx.toFixed(4)),
+                centro_y: Number(cy.toFixed(4)),
+                raio_x: Number(rx.toFixed(4)),
+                raio_y: Number(ry.toFixed(4)),
+                tracos:
+                  manualStrokes.length > 0
+                    ? manualStrokes
+                    : [{ x: cx, y: cy, r: Math.round(Math.max(10, Math.min(48, Math.max(rx, ry) * 420))), tipo: 'adicionar' as const }],
+              };
+            }
+          }
+          return next;
+        });
+      }
+    },
+    [],
+  );
+
+  const runAutoBodySelection = useCallback(
+    async (
+      img: HTMLImageElement,
+      currentUrl: string,
+      forceReanalyze = false,
+      knownHash?: string,
+    ): Promise<BodySelectionResult | null> => {
+      setIsDetectingBodySelection(true);
+      try {
+        const dataUrl = extractImageDataUrl(img, currentUrl);
+        const hash = knownHash || (await calcularHashSha256DataUrl(dataUrl));
+        setPhotoHash(hash);
+
+        if (!forceReanalyze && hash) {
+          try {
+            const cachedRes = await fetch(`/api/body-selection/${encodeURIComponent(hash)}`);
+            if (cachedRes.ok) {
+              const cachedData = await cachedRes.json();
+              if (cachedData.encontrado && cachedData.selecao) {
+                const loaded: BodySelectionResult = {
+                  ...cachedData.selecao,
+                  sucesso: true,
+                  recusada: false,
+                  motivo_recusa: '',
+                  hash_foto: hash,
+                  origem: cachedData.selecao.origem || 'cache_salva',
+                };
+                applyBodySelectionToState(loaded);
+                return loaded;
+              }
+            }
+          } catch {
+            // Segue para seleção automática se cache falhar
+          }
+        }
+
+        let result: BodySelectionResult | null = null;
+        try {
+          const resp = await fetch('/api/body-selection/auto', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              imagem_base64: dataUrl,
+              hash_foto: hash,
+              perfil_cpu: cpuProfileConfig?.id || 'equilibrado_cpu',
+              postura_dica: posture,
+            }),
+          });
+          const data = await resp.json();
+          if (resp.ok && data && Array.isArray(data.contorno_poligono) && data.contorno_poligono.length >= 3) {
+            result = { ...data, hash_foto: data.hash_foto || hash };
+          }
+        } catch {
+          // Fallback para motor no navegador
+        }
+
+        if (!result) {
+          result = await executarSelecaoCorporalNavegadorFallback(img, hash, posture);
+        }
+
+        applyBodySelectionToState(result);
+        return result;
+      } finally {
+        setIsDetectingBodySelection(false);
+      }
+    },
+    [applyBodySelectionToState, cpuProfileConfig?.id, posture],
+  );
+
   // Disparo 100% automático assim que uma fotografia é carregada no canvas
   useEffect(() => {
     if (photoImported && imageElement && photoUrl && autoDetectedForUrlRef.current !== photoUrl) {
@@ -636,6 +809,13 @@ export default function App() {
     }
   }, [photoImported, imageElement, photoUrl, runMediaPipeDetection]);
 
+  useEffect(() => {
+    if (photoImported && imageElement && photoUrl && autoBodySelectionForUrlRef.current !== photoUrl) {
+      autoBodySelectionForUrlRef.current = photoUrl;
+      void runAutoBodySelection(imageElement, photoUrl, false);
+    }
+  }, [photoImported, imageElement, photoUrl, runAutoBodySelection]);
+
   const handleDetectMediaPipe = async () => {
     if (!imageElement || !photoUrl) {
       setStatusMessage('Importe ou selecione uma fotografia antes de executar a detecção MediaPipe.');
@@ -643,6 +823,49 @@ export default function App() {
     }
     autoDetectedForUrlRef.current = photoUrl;
     await runMediaPipeDetection(imageElement, photoUrl);
+    await runAutoBodySelection(imageElement, photoUrl, true, photoHash || undefined);
+  };
+
+  const handleSaveBodySelectionManual = async (finalSel: BodySelectionResult) => {
+    const hash = finalSel.hash_foto || photoHash;
+    try {
+      if (hash) {
+        const resp = await fetch('/api/body-selection/manual', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            hash_foto: hash,
+            contorno_poligono: finalSel.contorno_poligono,
+            suavizacao_borda_px: finalSel.suavizacao_borda_px ?? 3,
+            articulacoes: finalSel.articulacoes,
+            ossos_ativos: finalSel.ossos_ativos,
+            partes_resumo: finalSel.partes_resumo,
+            partes_tracos: finalSel.partes_tracos || [],
+            resolucao_original: finalSel.resolucao_original,
+            vista_costas: finalSel.vista_costas,
+            confianca_selecao: finalSel.confianca_selecao,
+          }),
+        });
+        const saved = await resp.json();
+        if (resp.ok && saved?.selecao) {
+          applyBodySelectionToState({ ...finalSel, ...saved.selecao, origem: 'manual_salva' });
+        } else {
+          applyBodySelectionToState({ ...finalSel, origem: 'manual_local' });
+        }
+      } else {
+        applyBodySelectionToState({ ...finalSel, origem: 'manual_local' });
+      }
+      setIsBodyEditorOpen(false);
+      setStatusMessage(
+        `Seleção corporal salva (${finalSel.contorno_poligono.length} pontos, suavização ${finalSel.suavizacao_borda_px ?? 3} px) e sincronizada com o motor.`,
+      );
+    } catch (err) {
+      applyBodySelectionToState({ ...finalSel, origem: 'manual_local' });
+      setIsBodyEditorOpen(false);
+      setStatusMessage(
+        `Seleção corporal aplicada na sessão (${err instanceof Error ? err.message : 'erro ao gravar no servidor'}).`,
+      );
+    }
   };
 
   const handleGenerate = async () => {
@@ -687,6 +910,17 @@ export default function App() {
               ...(cpuProfileConfig ? { perfil_cpu_android: cpuProfileConfig } : {}),
             },
             detectar_mediapipe: true,
+            ...(bodySelection
+              ? {
+                  body_selection: {
+                    hash_foto: photoHash || bodySelection.hash_foto,
+                    contorno_poligono: bodySelection.contorno_poligono,
+                    suavizacao_borda_px: bodySelection.suavizacao_borda_px ?? 3,
+                    partes_tracos: bodySelection.partes_tracos || [],
+                    vista_costas: bodySelection.vista_costas,
+                  },
+                }
+              : {}),
           },
         }),
       });
@@ -712,6 +946,7 @@ export default function App() {
           enginesConfig,
           cpuProfile: cpuProfileConfig,
           visionAnalysis,
+          bodySelection,
           onProgress: (pct, etapa) => {
             setProgressPct(pct);
             setProgressText(etapa);
@@ -991,6 +1226,17 @@ export default function App() {
             onGenerate={handleGenerate}
             onSaveFinalImage={handleSaveFinalImage}
             onSaveToHistory={handleSaveToHistory}
+            photoHash={photoHash}
+            bodySelection={bodySelection}
+            isDetectingBodySelection={isDetectingBodySelection}
+            isBodyEditorOpen={isBodyEditorOpen}
+            onOpenBodyEditor={() => setIsBodyEditorOpen(true)}
+            onCloseBodyEditor={() => setIsBodyEditorOpen(false)}
+            onReanalyzeBodySelection={async () => {
+              if (!imageElement || !photoUrl) return null;
+              return runAutoBodySelection(imageElement, photoUrl, true, photoHash || undefined);
+            }}
+            onSaveBodySelectionManual={handleSaveBodySelectionManual}
           />
         )}
 

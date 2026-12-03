@@ -1,5 +1,6 @@
 import type {
   AgeProfile,
+  BodySelectionResult,
   CpuProfileConfig,
   EngineModuleConfig,
   ErrorReport,
@@ -476,6 +477,7 @@ export async function executarMotorGeometricoNavegador(params: {
   enginesConfig?: Record<string, EngineModuleConfig>;
   cpuProfile?: CpuProfileConfig | null;
   visionAnalysis?: VisionDetectResponse | null;
+  bodySelection?: BodySelectionResult | null;
   onProgress: (pct: number, etapa: string) => void;
 }): Promise<{
   sucesso: boolean;
@@ -504,6 +506,7 @@ export async function executarMotorGeometricoNavegador(params: {
       enginesConfig,
       cpuProfile,
       visionAnalysis,
+      bodySelection,
       onProgress,
     } = params;
 
@@ -978,7 +981,48 @@ export async function executarMotorGeometricoNavegador(params: {
       }
     }
 
-    // ETAPA 12: Proteção absoluta dos pixels bloqueados (reforço final bit a bit)
+    // ETAPA 12: Proteção absoluta dos pixels bloqueados e fora do contorno da seleção corporal
+    if (bodySelection?.contorno_poligono && bodySelection.contorno_poligono.length >= 3) {
+      const maskCanvas = document.createElement('canvas');
+      maskCanvas.width = w;
+      maskCanvas.height = h;
+      const mCtx = maskCanvas.getContext('2d');
+      if (mCtx) {
+        const feather = Math.max(0, Math.min(12, Math.round(bodySelection.suavizacao_borda_px ?? 3)));
+        if (feather > 0) mCtx.filter = `blur(${feather}px)`;
+        mCtx.fillStyle = '#ffffff';
+        mCtx.beginPath();
+        bodySelection.contorno_poligono.forEach((pt, idx) => {
+          const px = pt[0] * w;
+          const py = pt[1] * h;
+          if (idx === 0) mCtx.moveTo(px, py);
+          else mCtx.lineTo(px, py);
+        });
+        mCtx.closePath();
+        mCtx.fill();
+        mCtx.filter = 'none';
+        const mData = mCtx.getImageData(0, 0, w, h).data;
+        for (let i = 0; i < w * h; i++) {
+          const p = i * 4;
+          const a = mData[p] / 255;
+          if (a <= 0.002) {
+            dstData[p] = srcData[p];
+            dstData[p + 1] = srcData[p + 1];
+            dstData[p + 2] = srcData[p + 2];
+            dstData[p + 3] = 255;
+          } else if (a < 0.998) {
+            dstData[p] = Math.round(srcData[p] * (1 - a) + dstData[p] * a);
+            dstData[p + 1] = Math.round(srcData[p + 1] * (1 - a) + dstData[p + 1] * a);
+            dstData[p + 2] = Math.round(srcData[p + 2] * (1 - a) + dstData[p + 2] * a);
+            dstData[p + 3] = 255;
+          }
+        }
+        operacoesExecutadas.push(
+          `Isolamento estrito pela seleção corporal (${bodySelection.contorno_poligono.length} vértices, suavização=${feather}px)`,
+        );
+      }
+    }
+
     for (let i = 0; i < w * h; i++) {
       if (mapaProtecao[i] >= 0.99) {
         const p = i * 4;

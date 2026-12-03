@@ -28,7 +28,11 @@ O aplicativo **não baixa modelos durante o processamento das fotografias**. Ao 
 
 ## 2. Modelos opcionais em `models/local_ai/`
 
-Esta pasta armazena **opcionalmente** modelos compactos `.onnx` ou `.tflite` para:
-- Inferência experimental via `engine/local_ai_bridge.py` (`onnxruntime` / `tflite_runtime`).
-- Empacotamento direto no APK Android (via `buildozer.spec` / `tflite-runtime` ou AAR nativo MediaPipe Android via `pyjnius`), uma vez que o wheel PyPI de desktop do MediaPipe não compila diretamente no `python-for-android`.
+Esta pasta armazena **opcionalmente** modelos compactos `.onnx` ou `.tflite` (nunca baixados automaticamente em tempo de execução):
+- `selfie_multiclass_256x256.tflite` (Apache 2.0) — segmentação multiclasse em 6 classes (fundo, cabelo, pele do corpo, pele do rosto, roupa, outros).
+- `hair_segmenter.tflite` (Apache 2.0) — refino específico da classe cabelo.
+- `movenet_singlepose_thunder.tflite` (Apache 2.0) — 17 pontos articulares para fusão de esqueleto com o MediaPipe em `engine/skeleton_fusion.py`.
+- `u2net_human_seg.onnx` ou `silueta.onnx` (Apache 2.0 / MIT) — segmentação humana ONNX CPU via `rembg` / `onnxruntime` em `engine/matting_refine.py`.
+- Inferência experimental via `engine/local_ai_bridge.py` (`onnxruntime` / `tflite-runtime` / `ai_edge_litert`).
+- Empacotamento direto no APK Android (via `buildozer.spec`), uma vez que o wheel PyPI de desktop do MediaPipe não compila diretamente no `python-for-android`.
 - Modelos generativos pesados de difusão (Stable Diffusion / SDXL / Flux) não são executáveis em CPU de smartphone Android.

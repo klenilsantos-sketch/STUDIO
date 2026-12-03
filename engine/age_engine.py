@@ -601,14 +601,110 @@ def generate_age_image(
                 f"Otimização CPU ({perfil_cpu_info['id']}): resolução de trabalho ajustada de {orig_w}x{orig_h} para {w_trab}x{h_trab}"
             )
 
+        # Integração com Seleção Corporal (cache por hash_foto ou contorno enviado via options)
+        body_sel_info: Optional[Dict[str, Any]] = None
+        mascara_body_sel_2d: Optional[List[List[float]]] = None
+        reutilizou_cache_selecao = False
+        raw_body_sel = opcoes.get("body_selection")
+        hash_foto_opt = opcoes.get("hash_foto") or (
+            raw_body_sel.get("hash_foto") if isinstance(raw_body_sel, dict) else None
+        )
+        if isinstance(raw_body_sel, dict) and raw_body_sel.get("contorno_poligono"):
+            body_sel_info = dict(raw_body_sel)
+        elif isinstance(hash_foto_opt, str) and hash_foto_opt.strip():
+            try:
+                from app.body_mask_manager import carregar_selecao_foto
+
+                carregada_sel = carregar_selecao_foto(hash_foto_opt.strip())
+                sel_cache = carregada_sel.get("selecao") if isinstance(carregada_sel, dict) else None
+                if (
+                    isinstance(carregada_sel, dict)
+                    and carregada_sel.get("encontrado")
+                    and isinstance(sel_cache, dict)
+                    and sel_cache.get("contorno_poligono")
+                ):
+                    body_sel_info = sel_cache
+                    reutilizou_cache_selecao = True
+                    arquivos_executados.append("app/body_mask_manager.py")
+                    funcoes_executadas.append("carregar_selecao_foto")
+            except Exception:
+                pass
+
+        if body_sel_info and isinstance(body_sel_info.get("contorno_poligono"), list) and len(body_sel_info["contorno_poligono"]) >= 3:
+            from app.body_mask_manager import rasterizar_poligono_para_mascara
+
+            contorno_sel = body_sel_info["contorno_poligono"]
+            suav_sel = max(0, min(12, int(body_sel_info.get("suavizacao_borda_px", 3))))
+            mascara_body_sel_2d = rasterizar_poligono_para_mascara(
+                contorno_sel,
+                w_trab,
+                h_trab,
+                suavizacao_borda_px=suav_sel,
+            )
+            if "app/body_mask_manager.py" not in arquivos_executados:
+                arquivos_executados.append("app/body_mask_manager.py")
+            if "rasterizar_poligono_para_mascara" not in funcoes_executadas:
+                funcoes_executadas.append("rasterizar_poligono_para_mascara")
+
+            if not joints_originais_lista and isinstance(body_sel_info.get("articulacoes"), list):
+                joints_originais_lista = [
+                    {
+                        **dict(j),
+                        "excluido": bool(j.get("excluido", False) or (j.get("visivel", True) is False)),
+                    }
+                    for j in body_sel_info["articulacoes"]
+                    if isinstance(j, dict)
+                ]
+
+            tem_masc_ativa = any(m.get("ativa", False) and not m.get("bloqueada", False) for m in mascaras_originais_lista)
+            if not tem_masc_ativa:
+                xs_sel = [float(p[0]) for p in contorno_sel]
+                ys_sel = [float(p[1]) for p in contorno_sel]
+                min_x, max_x = min(xs_sel), max(xs_sel)
+                min_y, max_y = min(ys_sel), max(ys_sel)
+                step_sel = max(1, len(contorno_sel) // 24)
+                mascaras_originais_lista.append(
+                    {
+                        "id_regiao": "mascara_corporal",
+                        "nome_exibicao": "Máscara corporal selecionada",
+                        "camada": "corporal",
+                        "lado": "centro",
+                        "grupo_parametro": "tronco",
+                        "ativa": True,
+                        "bloqueada": False,
+                        "visivel": True,
+                        "origem": "selecao_corporal",
+                        "centro_x": round((min_x + max_x) * 0.5, 4),
+                        "centro_y": round((min_y + max_y) * 0.5, 4),
+                        "raio_x": round(max(0.08, (max_x - min_x) * 0.5), 4),
+                        "raio_y": round(max(0.12, (max_y - min_y) * 0.5), 4),
+                        "tracos": [
+                            {"x": float(p[0]), "y": float(p[1]), "r": 22, "tipo": "adicionar"}
+                            for p in contorno_sel[::step_sel]
+                        ],
+                        "margem_px": 6,
+                        "suavizacao_borda": 0.65,
+                        "tolerancia": 0.05,
+                        "area_protecao": 0.25,
+                        "intensidade": 1.0,
+                        "limite_deformacao": 0.25,
+                    }
+                )
+            sequencia_processamento.append(
+                f"Seleção corporal aplicada ({len(contorno_sel)} vértices, suavização={suav_sel}px, cache={reutilizou_cache_selecao})"
+            )
+
         # Detecção anatômica local offline (MediaPipe Holistic) antes das transformações
         analise_mediapipe: Optional[Dict[str, Any]] = None
         w_ent, h_ent = w_trab, h_trab
-        deve_rodar_mp_inicio = bool(opcoes.get("detectar_mediapipe", False)) or (
-            opcoes.get("detectar_mediapipe") is not False
-            and min(w_ent, h_ent) >= 120
-            and TEM_MEDIAPIPE
-            and cfg_motores["segmentacao"]["habilitado"]
+        deve_rodar_mp_inicio = (not reutilizou_cache_selecao) and (
+            bool(opcoes.get("detectar_mediapipe", False))
+            or (
+                opcoes.get("detectar_mediapipe") is not False
+                and min(w_ent, h_ent) >= 120
+                and TEM_MEDIAPIPE
+                and cfg_motores["segmentacao"]["habilitado"]
+            )
         )
         if deve_rodar_mp_inicio and TEM_MEDIAPIPE:
             arquivo_atual = "engine/vision_mediapipe.py"
@@ -700,7 +796,11 @@ def generate_age_image(
         funcao_atual = "AgeModelExecutor.executar_transformacao_geometrica"
         arquivos_executados.append("engine/age_model.py")
 
-        if analise_mediapipe is not None and "analise_mediapipe" not in opcoes_executor:
+        if body_sel_info and isinstance(body_sel_info.get("contorno_poligono"), list):
+            base_mp = dict(analise_mediapipe) if isinstance(analise_mediapipe, dict) else {}
+            base_mp["contorno_pessoa"] = body_sel_info["contorno_poligono"]
+            opcoes_executor["analise_mediapipe"] = base_mp
+        elif analise_mediapipe is not None and "analise_mediapipe" not in opcoes_executor:
             opcoes_executor["analise_mediapipe"] = analise_mediapipe
 
         executor = AgeModelExecutor()
@@ -724,6 +824,32 @@ def generate_age_image(
         motores_executados.append("age_model_geometrico")
 
         imagem_trabalho = resultado_execucao["imagem_saida"]
+        if mascara_body_sel_2d is not None:
+            if TEM_NUMPY:
+                import numpy as _np_bs  # type: ignore
+
+                arr_orig_bs = _np_bs.asarray(foto_trabalho, dtype=_np_bs.float32)
+                arr_edit_bs = _np_bs.asarray(imagem_trabalho, dtype=_np_bs.float32)
+                alpha_bs = _np_bs.asarray(mascara_body_sel_2d, dtype=_np_bs.float32)[:, :, None]
+                imagem_trabalho = _np_bs.clip(
+                    _np_bs.rint(arr_orig_bs * (1.0 - alpha_bs) + arr_edit_bs * alpha_bs),
+                    0,
+                    255,
+                ).astype(_np_bs.uint8)
+            elif isinstance(imagem_trabalho, list) and isinstance(foto_trabalho, list):
+                for yy_bs in range(min(len(imagem_trabalho), len(mascara_body_sel_2d))):
+                    for xx_bs in range(min(len(imagem_trabalho[yy_bs]), len(mascara_body_sel_2d[yy_bs]))):
+                        a_bs = mascara_body_sel_2d[yy_bs][xx_bs]
+                        if a_bs <= 0.0:
+                            imagem_trabalho[yy_bs][xx_bs] = tuple(foto_trabalho[yy_bs][xx_bs])
+                        elif a_bs < 1.0:
+                            po = foto_trabalho[yy_bs][xx_bs]
+                            pe = imagem_trabalho[yy_bs][xx_bs]
+                            imagem_trabalho[yy_bs][xx_bs] = (
+                                int(round(po[0] * (1.0 - a_bs) + pe[0] * a_bs)),
+                                int(round(po[1] * (1.0 - a_bs) + pe[1] * a_bs)),
+                                int(round(po[2] * (1.0 - a_bs) + pe[2] * a_bs)),
+                            )
         operacoes_avancadas: List[str] = list(resultado_execucao["operacoes_executadas"])
         avisos_gerais: List[str] = list(resultado_execucao["avisos_restricoes"]) + avisos_ausencia
         redimensionamentos = list(resultado_execucao["redimensionamentos"])
@@ -1003,15 +1129,26 @@ def generate_age_image(
             etapa_atual = "13_14_composicao_e_protecao"
             if TEM_NUMPY and _np is not None:
                 bloq_ou_fora = (mapa_protecao >= 0.99) | (mapa_editavel_geral <= 0.001)
+                if mascara_body_sel_2d is not None:
+                    alpha_fin = _np.asarray(mascara_body_sel_2d, dtype=_np.float32)[:, :, None]
+                    grade_float = (grade_original_ref * (1.0 - alpha_fin) + grade_float * alpha_fin).astype(_np.float32)
+                    bloq_ou_fora = bloq_ou_fora | (alpha_fin[:, :, 0] <= 0.0)
                 grade_float = _np.where(bloq_ou_fora[:, :, None], grade_original_ref, grade_float).astype(_np.float32)
             else:
                 for y in range(altura):
                     for x in range(largura):
-                        if mapa_protecao[y][x] >= 0.99 or mapa_editavel_geral[y][x] <= 0.001:
+                        alpha_fin_py = mascara_body_sel_2d[y][x] if mascara_body_sel_2d is not None else 1.0
+                        if mapa_protecao[y][x] >= 0.99 or mapa_editavel_geral[y][x] <= 0.001 or alpha_fin_py <= 0.0:
                             grade_float[y][x] = [
                                 grade_original_ref[y][x][0],
                                 grade_original_ref[y][x][1],
                                 grade_original_ref[y][x][2],
+                            ]
+                        elif alpha_fin_py < 1.0:
+                            grade_float[y][x] = [
+                                grade_original_ref[y][x][0] * (1.0 - alpha_fin_py) + grade_float[y][x][0] * alpha_fin_py,
+                                grade_original_ref[y][x][1] * (1.0 - alpha_fin_py) + grade_float[y][x][1] * alpha_fin_py,
+                                grade_original_ref[y][x][2] * (1.0 - alpha_fin_py) + grade_float[y][x][2] * alpha_fin_py,
                             ]
 
             arquivo_atual = "engine/quality_evaluator.py"
@@ -1128,6 +1265,18 @@ def generate_age_image(
             "cabelo_direcional_resumo": resumo_cabelo_exec,
             "detalhes_multiescala_resumo": resumo_detalhes_exec,
             "matriz_capacidades": MATRIZ_ESTADO_CAPACIDADES,
+            "body_selection_resumo": (
+                {
+                    "ativa": True,
+                    "hash_foto": hash_foto_opt,
+                    "reutilizou_cache": reutilizou_cache_selecao,
+                    "pontos_contorno": len(body_sel_info.get("contorno_poligono", [])),
+                    "suavizacao_borda_px": int(body_sel_info.get("suavizacao_borda_px", 3)),
+                    "origem": body_sel_info.get("origem", "selecao_corporal"),
+                }
+                if body_sel_info is not None
+                else None
+            ),
             "mediapipe_resumo": (
                 {
                     "detectado": analise_mediapipe.get("detectado", False),

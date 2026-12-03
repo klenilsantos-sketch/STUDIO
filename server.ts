@@ -619,6 +619,89 @@ async function startServer() {
     }
   });
 
+  // Seleção corporal automática + manual (Camadas A..G + persistência SHA-256)
+  app.post('/api/body-selection/auto', async (req, res) => {
+    try {
+      const payload = req.body || {};
+      if (payload.caminho_imagem) {
+        resolveSafeProjectPath(String(payload.caminho_imagem));
+      }
+      const result = await runPythonBridge('selecionar_corpo_automatico', payload);
+      res.json(result);
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : 'Erro na seleção corporal automática' });
+    }
+  });
+
+  app.put('/api/body-selection/manual', async (req, res) => {
+    try {
+      const payload = req.body || {};
+      const hash = String(payload.hash_foto || '').trim();
+      if (!/^[a-fA-F0-9]{16,64}$/.test(hash)) {
+        res.status(400).json({ error: 'hash_foto inválido (esperado SHA-256 hexadecimal).' });
+        return;
+      }
+      const acao = payload.apenas_juntas ? 'salvar_juntas_manuais' : 'salvar_mascara_corpo_manual';
+      const result = await runPythonBridge(acao, payload);
+      res.json(result);
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : 'Erro ao salvar seleção corporal manual' });
+    }
+  });
+
+  app.get('/api/body-selection/:hash', async (req, res) => {
+    try {
+      const hash = String(req.params.hash || '').trim();
+      if (!/^[a-fA-F0-9]{16,64}$/.test(hash)) {
+        res.status(400).json({ error: 'Hash da foto inválido.' });
+        return;
+      }
+      const result = await runPythonBridge('carregar_selecao_foto', { hash_foto: hash });
+      res.json(result);
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : 'Erro ao carregar seleção salva' });
+    }
+  });
+
+  app.post('/api/body-selection/refine', async (req, res) => {
+    try {
+      const payload = req.body || {};
+      if (payload.caminho_imagem) {
+        resolveSafeProjectPath(String(payload.caminho_imagem));
+      }
+      const result = await runPythonBridge('refinar_regiao_grabcut', payload);
+      res.json(result);
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : 'Erro ao refinar borda da seleção' });
+    }
+  });
+
+  app.post('/api/body-selection/skeleton', async (req, res) => {
+    try {
+      const payload = req.body || {};
+      if (payload.caminho_imagem) {
+        resolveSafeProjectPath(String(payload.caminho_imagem));
+      }
+      const result = await runPythonBridge('detectar_esqueleto_fusao', payload);
+      res.json(result);
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : 'Erro na detecção do esqueleto unificado' });
+    }
+  });
+
+  app.post('/api/body-selection/test', async (req, res) => {
+    try {
+      const payload = req.body || {};
+      if (payload.caminho_imagem) {
+        resolveSafeProjectPath(String(payload.caminho_imagem));
+      }
+      const result = await runPythonBridge('testar_selecao_corpo', payload);
+      res.json(result);
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : 'Erro ao testar seleção corporal' });
+    }
+  });
+
   // Servir arquivos locais do MediaPipe Tasks Vision (WASM e modelos .task) antes do fallback SPA
   const mediapipePublicDir = path.join(ROOT_DIR, 'public', 'mediapipe');
   if (fs.existsSync(mediapipePublicDir)) {

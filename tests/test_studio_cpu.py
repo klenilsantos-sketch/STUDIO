@@ -2060,6 +2060,334 @@ class TestStudioAndroidCpu(unittest.TestCase):
         zip_path = gerar_pacote_completo_zip()
         self.assertTrue(os.path.exists(zip_path))
 
+    def test_35_selecao_auto_fallback_sem_opcionais_e_relatorio(self) -> None:
+        from engine.body_selection import selecionar_corpo_automatico
+
+        w, h = 64, 80
+        grade = [[[30, 40, 65] for _ in range(w)] for _ in range(h)]
+        for y in range(10, 72):
+            for x in range(18, 46):
+                grade[y][x] = [205, 165, 140] if y < 24 else [70, 115, 175]
+
+        res = selecionar_corpo_automatico(grade, {"perfil_cpu": "rapido_cpu", "max_lado_trabalho_px": 64})
+        self.assertTrue(res.sucesso)
+        self.assertGreaterEqual(len(res.contorno_poligono), 3)
+        self.assertIn("bibliotecas_ausentes", res.relatorio)
+        self.assertIn("fallbacks_usados", res.relatorio)
+        self.assertIn("tempos_por_camada_ms", res.relatorio)
+        self.assertIn("ram_pico_por_camada_mb", res.relatorio)
+        self.assertGreater(res.relatorio["tempo_total_ms"], 0.0)
+        self.assertGreaterEqual(len(res.articulacoes), 10)
+        self.assertGreater(len(res.partes_resumo), 0)
+
+    def test_36_selecao_componente_unico_e_zero_pixels_fora_mascara(self) -> None:
+        from app.body_mask_manager import rasterizar_poligono_para_mascara, validar_poligono_selecao
+        from engine.age_engine import generate_age_image
+
+        w, h = 48, 48
+        grade = [[[22, 34, 62] for _ in range(w)] for _ in range(h)]
+        for y in range(10, 38):
+            for x in range(14, 34):
+                grade[y][x] = [205, 158, 130] if y < 22 else [165, 128, 105]
+
+        contorno_poly = [[0.30, 0.22], [0.70, 0.22], [0.70, 0.78], [0.30, 0.78]]
+        val = validar_poligono_selecao(contorno_poly)
+        self.assertTrue(val["valido"], msg=str(val))
+        self.assertGreater(val["area_relativa"], 0.01)
+
+        mask_2d = rasterizar_poligono_para_mascara(contorno_poly, w, h, suavizacao_borda_px=0)
+        fora_count = sum(1 for y in range(h) for x in range(w) if mask_2d[y][x] <= 0.0)
+        self.assertGreater(fora_count, 200)
+
+        for target in (15, 50):
+            resp = generate_age_image(
+                photo=grade,
+                source_age=30,
+                target_age=target,
+                masks=[],
+                joints=[],
+                options={
+                    "intensidade_global": 1.0,
+                    "postura": "frente",
+                    "body_selection": {
+                        "contorno_poligono": contorno_poly,
+                        "suavizacao_borda_px": 0,
+                    },
+                },
+            )
+            self.assertTrue(resp["sucesso"], msg=str(resp.get("relatorio_erro")))
+            saida = resp["imagem"]
+            alterados_fora = 0
+            for y in range(h):
+                for x in range(w):
+                    if mask_2d[y][x] <= 0.0:
+                        px_o = tuple(grade[y][x])
+                        px_s = tuple(int(v) for v in saida[y][x][:3]) if not isinstance(saida, list) else tuple(saida[y][x])
+                        if px_o != px_s:
+                            alterados_fora += 1
+            self.assertEqual(alterados_fora, 0, msg=f"Vazou edição fora da máscara na idade {target}")
+
+    def test_37_foto_frontal_e_fusao_multi_candidato_iou(self) -> None:
+        from engine.body_selection import _fundir_candidatos, selecionar_corpo_automatico
+
+        frontal = os.path.join("src", "assets", "images", "sample_frontal_person_1796297154176.jpg")
+        self.assertTrue(os.path.isfile(frontal))
+        res = selecionar_corpo_automatico(frontal, {"perfil_cpu": "rapido_cpu", "max_lado_trabalho_px": 64})
+        self.assertTrue(res.sucesso)
+        self.assertFalse(res.recusada)
+        self.assertGreaterEqual(len(res.contorno_poligono), 8)
+        self.assertGreater(res.confianca_selecao, 0.3)
+
+        # Testa fusão ponderada multi-candidato (0.40 B3 + 0.30 B2 + 0.30 B1) e IoU >= 0.85
+        gt = [[1.0 if (6 <= x <= 26 and 4 <= y <= 28) else 0.0 for x in range(32)] for y in range(32)]
+        b1 = [[0.92 if (6 <= x <= 25 and 4 <= y <= 28) else 0.05 for x in range(32)] for y in range(32)]
+        b2 = [[0.90 if (6 <= x <= 26 and 5 <= y <= 28) else 0.05 for x in range(32)] for y in range(32)]
+        b3 = [[0.95 if (6 <= x <= 26 and 4 <= y <= 28) else 0.02 for x in range(32)] for y in range(32)]
+        fundida, conc = _fundir_candidatos({"B1": b1, "B2": b2, "B3": b3}, 32, 32)
+        inter = sum(1 for y in range(32) for x in range(32) if fundida[y][x] >= 0.65 and gt[y][x] >= 0.5)
+        uniao = sum(1 for y in range(32) for x in range(32) if fundida[y][x] >= 0.65 or gt[y][x] >= 0.5)
+        iou = inter / max(1, uniao)
+        self.assertGreaterEqual(iou, 0.85)
+        self.assertGreaterEqual(conc, 0.85)
+
+    def test_38_validacao_poligono_autointersecao_e_rasterizacao_feather(self) -> None:
+        from app.body_mask_manager import rasterizar_poligono_para_mascara, validar_poligono_selecao
+
+        poucos = validar_poligono_selecao([[0.1, 0.1], [0.5, 0.5]])
+        self.assertFalse(poucos["valido"])
+
+        cruzado = validar_poligono_selecao([[0.2, 0.2], [0.8, 0.8], [0.8, 0.2], [0.2, 0.8]])
+        self.assertFalse(cruzado["valido"])
+        self.assertTrue(cruzado["auto_intersectante"])
+
+        minusculo = validar_poligono_selecao([[0.50, 0.50], [0.52, 0.50], [0.52, 0.52], [0.50, 0.52]])
+        self.assertFalse(minusculo["valido"])
+
+        valido = [[0.25, 0.15], [0.75, 0.15], [0.75, 0.85], [0.25, 0.85]]
+        ok = validar_poligono_selecao(valido)
+        self.assertTrue(ok["valido"])
+        self.assertGreater(ok["area_relativa"], 0.30)
+
+        m_sem = rasterizar_poligono_para_mascara(valido, 40, 40, suavizacao_borda_px=0)
+        m_com = rasterizar_poligono_para_mascara(valido, 40, 40, suavizacao_borda_px=6)
+        self.assertGreater(m_sem[20][20], 0.9)
+        self.assertEqual(m_sem[0][0], 0.0)
+        tem_transicao = any(0.0 < m_com[y][x] < 1.0 for y in range(40) for x in range(40))
+        self.assertTrue(tem_transicao)
+
+    def test_39_persistencia_roundtrip_sha256_e_seguranca_hash(self) -> None:
+        from app.body_mask_manager import (
+            calcular_hash_foto,
+            carregar_selecao_foto,
+            salvar_selecao_foto,
+        )
+
+        hash_fake = calcular_hash_foto(b"foto_teste_roundtrip_studio_cpu")
+        self.assertEqual(len(hash_fake), 64)
+        payload = {
+            "contorno_poligono": [[0.25, 0.15], [0.75, 0.15], [0.75, 0.85], [0.25, 0.85]],
+            "suavizacao_borda_px": 4,
+            "articulacoes": [{"id_ponto": "ombro_esquerdo", "x": 0.6, "y": 0.3, "confianca": 0.9, "visivel": True}],
+            "partes_resumo": {"tronco": {"area_px": 500, "fracao_corpo": 0.45, "caixa_norm": {"x_min": 0.3, "y_min": 0.2, "x_max": 0.7, "y_max": 0.6}}},
+            "partes_tracos": [{"id_regiao": "tronco", "x": 0.5, "y": 0.4, "r": 20}],
+            "vista_costas": False,
+        }
+        res_salvo = salvar_selecao_foto(hash_fake, payload)
+        caminho_salvo = res_salvo["caminho_relativo"]
+        try:
+            self.assertTrue(res_salvo["salvo"])
+            self.assertTrue(os.path.isfile(caminho_salvo))
+            res_carr = carregar_selecao_foto(hash_fake)
+            self.assertTrue(res_carr["encontrado"])
+            carregado = res_carr["selecao"]
+            self.assertIsNotNone(carregado)
+            self.assertEqual(carregado["suavizacao_borda_px"], 4)
+            self.assertEqual(len(carregado["contorno_poligono"]), 4)
+            self.assertEqual(carregado["partes_tracos"][0]["id_regiao"], "tronco")
+
+            with self.assertRaises(ValueError):
+                salvar_selecao_foto("../../etc/passwd", payload)
+            with self.assertRaises(ValueError):
+                carregar_selecao_foto("hash_invalido!!")
+        finally:
+            if os.path.isfile(caminho_salvo):
+                os.remove(caminho_salvo)
+
+    def test_40_junta_invisivel_omitida_ossos_ativos(self) -> None:
+        from engine.age_model import validar_e_filtrar_articulacoes
+        from engine.body_proportions import extrair_segmentos_osseos_corporais
+        from engine.skeleton_fusion import atribuir_pixels_a_ossos
+
+        juntas = [
+            {"id_ponto": "centro_torax", "x": 0.50, "y": 0.35, "confianca": 0.95, "visivel": True},
+            {"id_ponto": "pelve", "x": 0.50, "y": 0.60, "confianca": 0.95, "visivel": True},
+            {"id_ponto": "ombro_esquerdo", "x": 0.62, "y": 0.32, "confianca": 0.92, "visivel": True},
+            {"id_ponto": "cotovelo_esquerdo", "x": 0.70, "y": 0.48, "confianca": 0.15, "visivel": False},
+            {"id_ponto": "punho_esquerdo", "x": 0.74, "y": 0.62, "confianca": 0.10, "visivel": False},
+        ]
+        mapa_val = validar_e_filtrar_articulacoes(juntas)
+        self.assertNotIn("cotovelo_esquerdo", mapa_val)
+        self.assertNotIn("punho_esquerdo", mapa_val)
+
+        info_bp = extrair_segmentos_osseos_corporais(
+            juntas,
+            [{"id_regiao": "braco_esquerdo", "ativa": True}, {"id_regiao": "tronco", "ativa": True}],
+            64,
+            64,
+        )
+        regioes_ativas_bp = {o["regiao"] for o in info_bp["ossos_ativos"]}
+        self.assertIn("tronco", regioes_ativas_bp)
+        self.assertNotIn("braco_esquerdo", regioes_ativas_bp)
+
+        mask = [[1.0 if (15 <= x <= 48 and 10 <= y <= 55) else 0.0 for x in range(64)] for y in range(64)]
+        atrib = atribuir_pixels_a_ossos(mask, juntas, 64, 64)
+        ossos_reg = {o["id_regiao"] for o in atrib["ossos_ativos"]}
+        self.assertIn("tronco", ossos_reg)
+        self.assertNotIn("braco_esquerdo", ossos_reg)
+        self.assertNotIn("antebraco_esquerdo", ossos_reg)
+
+    def test_41_vista_costas_troca_juntas_esquerda_direita(self) -> None:
+        from engine.skeleton_fusion import detectar_vista_costas, fundir_juntas_esqueleto
+
+        juntas_costas_geometria = {
+            "ombro_esquerdo": {"x": 0.36, "y": 0.30, "confianca": 0.90},
+            "ombro_direito": {"x": 0.64, "y": 0.30, "confianca": 0.90},
+        }
+        self.assertTrue(detectar_vista_costas(juntas_costas_geometria))
+
+        # Detector rotulado como frontal (x_esquerdo > x_direito) em foto declarada de costas deve inverter L<->R
+        mp_frontal_errado = {
+            "ombro_esquerdo": {"x": 0.64, "y": 0.30, "confianca": 0.90},
+            "ombro_direito": {"x": 0.36, "y": 0.30, "confianca": 0.90},
+            "quadril_esquerdo": {"x": 0.60, "y": 0.58, "confianca": 0.88},
+            "quadril_direito": {"x": 0.40, "y": 0.58, "confianca": 0.88},
+            "centro_torax": {"x": 0.50, "y": 0.38, "confianca": 0.90},
+            "pelve": {"x": 0.50, "y": 0.58, "confianca": 0.90},
+        }
+        mv_divergente = {
+            "ombro_esquerdo": {"x": 0.72, "y": 0.30, "confianca": 0.85},  # >6% largura dos ombros
+            "ombro_direito": {"x": 0.36, "y": 0.30, "confianca": 0.85},
+        }
+        fusao = fundir_juntas_esqueleto(mp_frontal_errado, mv_divergente, postura_dica="costas")
+        self.assertTrue(fusao["vista_costas"])
+        por_id = {j["id_ponto"]: j for j in fusao["juntas_lista"]}
+        # Após troca esquerda<->direita em vista de costas, ombro_esquerdo passa para esquerda da imagem (0.36) e ombro_direito para direita (0.64)
+        self.assertLess(por_id["ombro_esquerdo"]["x"], por_id["ombro_direito"]["x"])
+        self.assertTrue(por_id["ombro_esquerdo"]["baixa_confianca"] or por_id["ombro_direito"]["baixa_confianca"])
+
+    def test_42_refinamento_regional_grabcut_pincel_interativo(self) -> None:
+        from engine.matting_refine import refinar_regiao_grabcut
+
+        w, h = 48, 48
+        img = [[[25, 35, 60] for _ in range(w)] for _ in range(h)]
+        for y in range(12, 36):
+            for x in range(14, 34):
+                img[y][x] = [210, 170, 145]
+
+        mask_ini = [[1.0 if (16 <= x <= 28 and 14 <= y <= 34) else 0.0 for x in range(w)] for y in range(h)]
+        # Traço para adicionar pixel na direita do corpo (x=31, y=24) e remover pixel na esquerda (x=16, y=24)
+        res_add = refinar_regiao_grabcut(
+            img,
+            mask_ini,
+            [{"x": 31 / 47.0, "y": 24 / 47.0, "r": 12, "tipo": "adicionar"}],
+        )
+        mask_add = res_add["mascara_refinada"]
+        self.assertGreaterEqual(mask_add[24][31], 0.5)
+
+        res_rem = refinar_regiao_grabcut(
+            img,
+            mask_add,
+            [{"x": 16 / 47.0, "y": 24 / 47.0, "r": 12, "tipo": "remover"}],
+        )
+        mask_rem = res_rem["mascara_refinada"]
+        self.assertLessEqual(mask_rem[24][16], 0.3)
+
+    def test_43_reutilizacao_cache_troca_idade_e_6_fotos_referencia(self) -> None:
+        from app.body_mask_manager import calcular_hash_foto, salvar_selecao_foto
+        from engine.age_engine import generate_age_image
+        from engine.body_selection import selecionar_corpo_automatico
+
+        fotos_ref = [
+            "sample_frontal_person_1796297154176.jpg",
+            "sample_three_quarter_person_1796297154850.jpg",
+            "pose_costas_referencia_1796307321641.jpg",
+            "pose_perfil_referencia_1796307323142.jpg",
+            "pose_sentada_referencia_1796307322365.jpg",
+            "pose_bracos_levantados_1796307328210.jpg",
+        ]
+        for fname in fotos_ref:
+            caminho = os.path.join("src", "assets", "images", fname)
+            self.assertTrue(os.path.isfile(caminho), msg=f"Foto ausente: {caminho}")
+            sel = selecionar_corpo_automatico(caminho, {"perfil_cpu": "rapido_cpu", "max_lado_trabalho_px": 48})
+            self.assertTrue(sel.sucesso, msg=f"Falha na foto {fname}: {sel.motivo_recusa}")
+            self.assertGreaterEqual(len(sel.contorno_poligono), 3)
+
+        # Testa reutilização de cache em generate_age_image via hash_foto sem refazer detecção
+        hash_cache = calcular_hash_foto(b"cache_reuso_idade_studio_cpu")
+        res_cache_salvo = salvar_selecao_foto(
+            hash_cache,
+            {
+                "contorno_poligono": [[0.25, 0.20], [0.75, 0.20], [0.75, 0.80], [0.25, 0.80]],
+                "suavizacao_borda_px": 2,
+                "articulacoes": [
+                    {"id_ponto": "centro_torax", "x": 0.50, "y": 0.38, "confianca": 0.9, "visivel": True},
+                    {"id_ponto": "pelve", "x": 0.50, "y": 0.62, "confianca": 0.9, "visivel": True},
+                ],
+                "vista_costas": False,
+            },
+        )
+        caminho_cache = res_cache_salvo["caminho_relativo"]
+        try:
+            grade_40 = [[[28, 38, 66] for _ in range(40)] for _ in range(40)]
+            for y in range(8, 32):
+                for x in range(10, 30):
+                    grade_40[y][x] = [198, 152, 126]
+            resp = generate_age_image(
+                photo=grade_40,
+                source_age=30,
+                target_age=16,
+                masks=[],
+                joints=[],
+                options={"hash_foto": hash_cache, "intensidade_global": 1.0},
+            )
+            self.assertTrue(resp["sucesso"], msg=str(resp.get("relatorio_erro")))
+            rel = resp["relatorio_tecnico"]
+            self.assertIsNotNone(rel.get("body_selection_resumo"))
+            self.assertTrue(rel["body_selection_resumo"]["reutilizou_cache"])
+            self.assertIn("carregar_selecao_foto", rel["funcoes_executadas"])
+            self.assertIsNone(rel.get("mediapipe_resumo"))  # Não rodou MediaPipe novamente
+        finally:
+            if os.path.isfile(caminho_cache):
+                os.remove(caminho_cache)
+
+    def test_44_catalogo_docstrings_11_pontos_e_bridge_selecao(self) -> None:
+        import py_compile
+        from app.function_catalog import CatalogoFuncionalCompleto
+
+        novos_py = [
+            "engine/body_selection.py",
+            "engine/matting_refine.py",
+            "engine/skeleton_fusion.py",
+            "app/body_mask_manager.py",
+        ]
+        central = CentralPersonalizacao()
+        for arq in novos_py:
+            py_compile.compile(arq, doraise=True)
+            insp = central.inspecionar_arquivo_detalhado(arq)
+            funcoes = insp.get("funcoes_detalhadas", [])
+            self.assertGreater(len(funcoes), 0, msg=f"Sem funções detalhadas em {arq}")
+            for fn in funcoes:
+                sec = fn.get("secoes_doc", {})
+                self.assertEqual(len(sec), 11, msg=f"Docstring incompleta em {arq}::{fn.get('nome')}: {list(sec.keys())}")
+
+        cat = CatalogoFuncionalCompleto()
+        ids_cat = {fn["id"] for c in cat.listar_catalogo_completo()["categorias"] for fn in c["funcoes"]}
+        for sym_id in ("C.27", "C.28", "C.29", "C.30", "C.31", "C.32", "C.33", "C.34", "C.35", "C.36", "D.19", "D.20", "D.21", "D.22", "K.15", "K.16"):
+            self.assertIn(sym_id, ids_cat, msg=f"{sym_id} ausente no catálogo da Central de Personalização")
+
+        res_bridge = executar_acao("testar_selecao_corpo", {})
+        self.assertTrue(res_bridge.get("aprovado"), msg=str(res_bridge))
+
 
 if __name__ == "__main__":
     unittest.main()

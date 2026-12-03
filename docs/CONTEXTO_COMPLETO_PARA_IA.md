@@ -1,5 +1,5 @@
 # DOCUMENTAÇÃO E CONTEXTO COMPLETO — STUDIO ANDROID CPU (v2.0.0)
-Gerado automaticamente em: 2026-12-03 17:23:45
+Gerado automaticamente em: 2026-12-03 18:29:46
 
 ## 1. Objetivo do Aplicativo
 Aplicativo offline para Android desenvolvido em Python (Kivy, Pillow, NumPy, OpenCV) com motor avançado de transformação, rejuvenescimento facial, reconstrução de pele, motor capilar, proporções corporais e reconstrução conservadora de detalhes entre 1 e 60 anos, executado localmente na CPU do aparelho sem servidores nem APIs em nuvem.
@@ -7,6 +7,7 @@ Aplicativo offline para Android desenvolvido em Python (Kivy, Pillow, NumPy, Ope
 ## 2. Estrutura Real de Pastas e Arquivos
 - `app/__init__.py`
 - `app/backup_manager.py`
+- `app/body_mask_manager.py`
 - `app/bridge_cli.py`
 - `app/customization_center.py`
 - `app/engines_manager.py`
@@ -28,12 +29,15 @@ Aplicativo offline para Android desenvolvido em Python (Kivy, Pillow, NumPy, Ope
 - `engine/age_engine.py`
 - `engine/age_model.py`
 - `engine/body_proportions.py`
+- `engine/body_selection.py`
 - `engine/detail_reconstruction.py`
 - `engine/facial_rejuvenation.py`
 - `engine/hair_engine.py`
 - `engine/local_ai_bridge.py`
+- `engine/matting_refine.py`
 - `engine/quality_evaluator.py`
 - `engine/segmentation.py`
+- `engine/skeleton_fusion.py`
 - `engine/skin_reconstruction.py`
 - `engine/vision_mediapipe.py`
 - `models/__init__.py`

@@ -27,6 +27,7 @@ import type {
   CatalogSaveResponse,
   EngineFileInspection,
   EngineVersionEntry,
+  LocalAiDiagnostic,
 } from '../types/studio';
 
 interface CustomizationCenterPanelProps {
@@ -117,11 +118,15 @@ export const CustomizationCenterPanel: React.FC<CustomizationCenterPanelProps> =
   const [engineVersions, setEngineVersions] = useState<EngineVersionEntry[]>([]);
   const [suiteOutput, setSuiteOutput] = useState<{ aprovado: boolean; saida: string; erros: string } | null>(null);
   const [restartReport, setRestartReport] = useState<AppRestartStatus | null>(null);
+  const [localAiDiag, setLocalAiDiag] = useState<LocalAiDiagnostic | null>(null);
 
   const loadCatalog = useCallback(async () => {
     setLoadingCatalog(true);
     try {
-      const res = await fetch('/api/catalog/functions');
+      const [res, engRes] = await Promise.all([
+        fetch('/api/catalog/functions'),
+        fetch('/api/engines'),
+      ]);
       const data = await res.json();
       if (Array.isArray(data.categorias)) {
         setCategories(data.categorias);
@@ -132,6 +137,11 @@ export const CustomizationCenterPanel: React.FC<CustomizationCenterPanelProps> =
             setRestartReport(data.manifesto.status_ultimo_reinicio);
           }
         }
+      }
+      if (engRes.ok) {
+        const engData = await engRes.json();
+        const iaLocal = engData?.motores?.ia_local_opcional?.diagnostico_ia_local;
+        if (iaLocal) setLocalAiDiag(iaLocal);
       }
     } finally {
       setLoadingCatalog(false);
@@ -911,6 +921,66 @@ export const CustomizationCenterPanel: React.FC<CustomizationCenterPanelProps> =
               ))}
             </div>
           )}
+        </div>
+      )}
+
+      {/* PESOS IA LOCAL (models/local_ai/) */}
+      {localAiDiag && localAiDiag.modelos_avaliados && localAiDiag.modelos_avaliados.length > 0 && (
+        <div className="border border-neutral-200 dark:border-slate-800 rounded-xl bg-white dark:bg-slate-900 p-4 space-y-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-neutral-900 dark:text-slate-100">
+                Pesos locais de IA offline ({localAiDiag.pasta_modelos || 'models/local_ai/'})
+              </h3>
+              <p className="text-[11px] text-neutral-500 dark:text-slate-400">
+                onnxruntime: {localAiDiag.tem_onnxruntime ? 'presente' : 'ausente'} · tflite:{' '}
+                {localAiDiag.tem_tflite ? 'presente' : 'ausente'} · Nenhum peso é baixado em tempo de execução.
+              </p>
+            </div>
+            <span className="font-mono text-[11px] text-neutral-600 dark:text-slate-400">
+              {localAiDiag.modelos_encontrados.length} arquivo(s) encontrado(s)
+            </span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+            {localAiDiag.modelos_avaliados.map((mod) => {
+              const estado =
+                mod.estado_peso === 'runtime_faltando' || mod.status_real === 'presente_sem_runtime'
+                  ? 'Runtime faltando'
+                  : mod.presente_em_disco
+                    ? 'Presente'
+                    : 'Ausente';
+              const badgeCls =
+                estado === 'Presente'
+                  ? 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-900'
+                  : estado === 'Runtime faltando'
+                    ? 'text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-900'
+                    : 'text-neutral-600 dark:text-slate-400 bg-neutral-100 dark:bg-slate-800 border-neutral-200 dark:border-slate-700';
+              return (
+                <div
+                  key={mod.id}
+                  className="rounded-lg border border-neutral-200 dark:border-slate-800 bg-neutral-50/70 dark:bg-slate-800/40 p-2.5 space-y-1"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-neutral-900 dark:text-slate-100 truncate">
+                      {mod.nome}
+                    </span>
+                    <span className={`px-2 py-0.5 rounded border text-[10px] font-mono shrink-0 ${badgeCls}`}>
+                      {estado}
+                    </span>
+                  </div>
+                  <div className="font-mono text-[10px] text-neutral-600 dark:text-slate-400 truncate">
+                    {mod.caminho_esperado || mod.arquivo_esperado || mod.id}
+                  </div>
+                  <div className="text-[10px] text-neutral-500 dark:text-slate-400">
+                    Licença: {mod.licenca || '—'} · Tamanho:{' '}
+                    {mod.presente_em_disco && mod.tamanho_real_mb
+                      ? `${mod.tamanho_real_mb} MB em disco`
+                      : `~${mod.tamanho_estimado_mb} MB esperado`}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
 

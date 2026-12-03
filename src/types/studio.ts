@@ -538,6 +538,8 @@ export interface LocalAiModelAuditItem {
   viavel_android_cpu: boolean;
   quantizacao_recomendada?: string;
   status_real?: string;
+  estado_peso?: 'presente' | 'runtime_faltando' | 'ausente' | 'incompativel' | string;
+  arquivo_detectado?: string | null;
   presente_em_disco?: boolean;
   tamanho_real_mb?: number;
   descricao: string;
@@ -674,4 +676,111 @@ export interface CatalogSaveResponse {
   funcao_atualizada?: CatalogFunctionDetail;
   mensagem?: string;
 }
+
+export interface BodySelectionConfidenceMetrics {
+  coerencia_juntas: number;
+  solidez: number;
+  solidez_pontuada?: number;
+  borda_cortada: number;
+  concordancia_candidatos: number;
+  cobertura_area: number;
+  confianca_selecao: number;
+  alerta_revisao_manual: boolean;
+  recusada: boolean;
+}
+
+export interface BodySelectionJoint {
+  id_ponto: string;
+  nome_exibicao: string;
+  lado?: string;
+  regiao_associada?: string;
+  x: number;
+  y: number;
+  confianca: number;
+  visivel: boolean;
+  excluido?: boolean;
+  bloqueado?: boolean;
+  baixa_confianca?: boolean;
+  origem?: string;
+}
+
+export interface BodyBoneSegment {
+  id_regiao: string;
+  junta_a: string;
+  junta_b: string;
+  ax: number;
+  ay: number;
+  bx: number;
+  by: number;
+  comprimento_norm: number;
+}
+
+export interface BodyPartSummary {
+  area_px: number;
+  fracao_corpo: number;
+  caixa_norm: {
+    x_min: number;
+    y_min: number;
+    x_max: number;
+    y_max: number;
+  };
+}
+
+export interface BodySelectionPartStroke {
+  id_regiao: string;
+  x: number;
+  y: number;
+  r: number;
+}
+
+export interface BodySelectionReport {
+  perfil_cpu?: Record<string, unknown>;
+  resolucao_original?: [number, number];
+  resolucao_trabalho?: [number, number];
+  tempos_por_camada_ms?: Record<string, number>;
+  tempo_total_ms?: number;
+  ram_pico_por_camada_mb?: Record<string, number>;
+  candidatos_rodados?: string[];
+  candidatos_pulados?: Array<{ id: string; nome: string; motivo: string }>;
+  bibliotecas_presentes?: string[];
+  bibliotecas_ausentes?: string[];
+  fallbacks_usados?: string[];
+  concordancia_candidatos?: number;
+  metricas_confianca?: BodySelectionConfidenceMetrics;
+  esqueleto_diagnostico?: Record<string, unknown>;
+  matting_metodo?: string;
+  atribuicao_metodo?: string;
+}
+
+export interface BodySelectionResult {
+  sucesso: boolean;
+  recusada: boolean;
+  motivo_recusa: string;
+  alerta_revisao_manual: boolean;
+  confianca_selecao: number;
+  metricas_confianca: BodySelectionConfidenceMetrics;
+  resolucao_original: [number, number];
+  resolucao_trabalho?: [number, number];
+  contorno_poligono: number[][];
+  suavizacao_borda_px?: number;
+  caixa_corpo?: {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    norm?: { x_min: number; y_min: number; x_max: number; y_max: number };
+  };
+  pessoas_detectadas?: number;
+  pessoa_escolhida_idx?: number;
+  articulacoes: BodySelectionJoint[];
+  ossos_ativos: BodyBoneSegment[];
+  vista_costas: boolean;
+  partes_resumo: Record<string, BodyPartSummary>;
+  partes_tracos?: BodySelectionPartStroke[];
+  candidatos?: Array<Record<string, unknown>>;
+  relatorio?: BodySelectionReport;
+  hash_foto?: string;
+  origem?: string;
+}
+
 

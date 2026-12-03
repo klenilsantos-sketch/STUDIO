@@ -733,7 +733,12 @@ def validar_e_filtrar_articulacoes(articulacoes: List[Dict[str, Any]]) -> Dict[s
     """
     mapa: Dict[str, Dict[str, Any]] = {}
     for art in articulacoes:
-        if not isinstance(art, dict) or "id_ponto" not in art or art.get("excluido", False):
+        if (
+            not isinstance(art, dict)
+            or "id_ponto" not in art
+            or art.get("excluido", False)
+            or art.get("visivel", True) is False
+        ):
             continue
         x = float(art.get("x", 0.5))
         y = float(art.get("y", 0.5))
