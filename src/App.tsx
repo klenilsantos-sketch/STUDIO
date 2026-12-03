@@ -6,6 +6,7 @@ import {
   criarEstadoInicialMascaras,
 } from './data/anatomicalCatalog';
 import { executarMotorGeometricoNavegador } from './engine/browserCpuEngine';
+import { detectarAnatomiaMediaPipeNavegador } from './engine/browserMediaPipeVision';
 import { StudioWorkspace } from './components/StudioWorkspace';
 import { ReportsPanel } from './components/ReportsPanel';
 import { HistoryPanel } from './components/HistoryPanel';
@@ -89,6 +90,7 @@ export default function App() {
     mostrarRegioesSegmentadas: true,
   });
   const autoDetectedForUrlRef = useRef<string | null>(null);
+  const pythonVisionUnavailableRef = useRef<boolean>(false);
   const [progressPct, setProgressPct] = useState<number>(0);
   const [progressText, setProgressText] = useState<string>('Pronto para processar');
   const [technicalReport, setTechnicalReport] = useState<TechnicalReport | null>(null);
@@ -136,10 +138,17 @@ export default function App() {
       setImageElement(null);
       return;
     }
+    let cancelled = false;
+    setImageElement(null);
     const img = new Image();
     img.crossOrigin = 'anonymous';
-    img.onload = () => setImageElement(img);
+    img.onload = () => {
+      if (!cancelled) setImageElement(img);
+    };
     img.src = photoUrl;
+    return () => {
+      cancelled = true;
+    };
   }, [photoUrl]);
 
   const loadBackendData = useCallback(async () => {
@@ -450,18 +459,32 @@ export default function App() {
       setStatusMessage('Identificando corpo inteiro, contorno, esqueleto, rosto e mãos automaticamente (MediaPipe Holistic offline)...');
 
       try {
-        const dataUrl = extractImageDataUrl(img, currentUrl);
-        const response = await fetch('/api/vision/detect', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            imagem_base64: dataUrl,
-            incluir_segmentacao: true,
-          }),
-        });
-        const res: VisionDetectResponse & { error?: string } = await response.json();
-        if (!response.ok || res.error) {
-          throw new Error(res.error || 'Falha ao executar MediaPipe local.');
+        let res: (VisionDetectResponse & { error?: string }) | null = null;
+
+        if (!pythonVisionUnavailableRef.current) {
+          try {
+            const dataUrl = extractImageDataUrl(img, currentUrl);
+            const response = await fetch('/api/vision/detect', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                imagem_base64: dataUrl,
+                incluir_segmentacao: true,
+              }),
+            });
+            const pyRes: VisionDetectResponse & { error?: string } = await response.json();
+            if (response.ok && !pyRes.error && pyRes.mediapipe_ativo) {
+              res = pyRes;
+            } else {
+              pythonVisionUnavailableRef.current = true;
+            }
+          } catch {
+            pythonVisionUnavailableRef.current = true;
+          }
+        }
+
+        if (!res) {
+          res = await detectarAnatomiaMediaPipeNavegador(img, true);
         }
 
         setVisionAnalysis(res);
@@ -688,6 +711,7 @@ export default function App() {
           intensidadeGlobal,
           enginesConfig,
           cpuProfile: cpuProfileConfig,
+          visionAnalysis,
           onProgress: (pct, etapa) => {
             setProgressPct(pct);
             setProgressText(etapa);

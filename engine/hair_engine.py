@@ -1,17 +1,18 @@
 # ==============================================================================
 # Nome do arquivo: hair_engine.py
 # Caminho: /engine/hair_engine.py
-# Finalidade: Motor de Cabelo em CPU local para o STUDIO ANDROID CPU.
-#             Detecta contorno/energia capilar, ajusta volume e silhueta dentro
-#             das máscaras de cabelo (cv2.remap / NumPy), modifica tonalidade/cor
-#             (redução de fios brancos ou prateamento progressivo preservando
-#             brilho natural especular), melhora a definição dos fios por filtro
-#             passa-alta direcional e suaviza pequenas falhas de contorno.
+# Finalidade: Motor de Cabelo direcional em CPU local para o STUDIO ANDROID CPU.
+#             Detecta contorno/energia capilar, calcula o mapa de orientação
+#             local dos fios por tensor de estrutura de gradiente (Jxx, Jyy, Jxy),
+#             ajusta volume e silhueta dentro das máscaras de cabelo (cv2.remap / NumPy),
+#             modifica tonalidade/cor (redução de fios brancos ou prateamento
+#             progressivo preservando brilho natural especular), realça definição
+#             dos fios ao longo da direção dominante e suaviza falhas de contorno.
 # O que ele controla:
+#   - Tensor de estrutura local (orientação e coerência direcional dos fios)
 #   - Ajuste seguro de volume capilar sem distorcer o rosto
 #   - Modificação tonal/pigmentação com preservação de reflexos luminosos
-#   - Aprimoramento de textura e definição de fios
-#   - Preenchimento leve de falhas internas no contorno capilar
+#   - Realce direcional transversal e preenchimento longitudinal de fios
 # Quais partes utilizam: engine/age_engine.py, Central de Personalização, Testes.
 # Quais arquivos chama: engine/segmentation.py.
 # Bibliotecas utilizadas: math, time, typing, numpy, opencv (cv2), scipy.
@@ -19,7 +20,7 @@
 
 import math
 import time
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 try:
     import numpy as np  # type: ignore
@@ -43,6 +44,295 @@ except ImportError:
     TEM_SCIPY = False
 
 from engine.segmentation import clamp_valor
+
+
+def calcular_orientacao_fios_tensor(
+    grade: Any,
+    largura: int,
+    altura: int,
+    segmentacao_cabelo: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """
+    1. O que é essa função: Estimador de orientação e coerência direcional de fios capilares via Tensor de Estrutura 2D.
+    2. Para que serve: Mapear em cada pixel a direção real ao longo do fio (tangente ao gradiente) para evitar nitidez granulada ou aspecto pintado.
+    3. O que ela faz na imagem: Não altera pixels; calcula gradientes Sobel (Gx, Gy), compõe Jxx/Jyy/Jxy suavizados e extrai vetor unitário (tx, ty) e coerência.
+    4. Quando é executada: Dentro de executar_motor_cabelo ou em diagnósticos diretos do módulo capilar.
+    5. Quais dados recebe: grade RGB float, largura, altura e segmentacao_cabelo opcional.
+    6. Quais dados devolve: Dicionário com 'coerencia_media', 'angulo_dominante_graus', 'pixels_orientados', 'mapa_coerencia', 'mapa_tx' e 'mapa_ty'.
+    7. Quais bibliotecas utiliza: math, typing e numpy quando disponível.
+    8. Quais outras funções chama: clamp_valor.
+    9. Quais parâmetros controla: Estabilidade numérica e coerência direcional (0..1).
+    10. Quais restrições possui: Requer grade >= 3x3; pixels fora do cabelo recebem coerência reduzida.
+    11. O que pode acontecer se for modificada: Inverter gx/gy troca a direção ao longo do fio pela direção perpendicular, borrando os fios.
+    """
+    mapa_cabelo = (segmentacao_cabelo or {}).get("mapa_cabelo") if isinstance(segmentacao_cabelo, dict) else None
+
+    if altura < 3 or largura < 3:
+        return {
+            "coerencia_media": 0.0,
+            "angulo_dominante_graus": 0.0,
+            "pixels_orientados": 0,
+            "mapa_coerencia": [[0.0] * largura for _ in range(altura)],
+            "mapa_tx": [[1.0] * largura for _ in range(altura)],
+            "mapa_ty": [[0.0] * largura for _ in range(altura)],
+        }
+
+    if TEM_NUMPY and np is not None:
+        arr = np.asarray(grade, dtype=np.float32)
+        luma = 0.299 * arr[:, :, 0] + 0.587 * arr[:, :, 1] + 0.114 * arr[:, :, 2]
+
+        gx = np.zeros_like(luma)
+        gy = np.zeros_like(luma)
+        gx[:, 1:-1] = 0.5 * (luma[:, 2:] - luma[:, :-2])
+        gy[1:-1, :] = 0.5 * (luma[2:, :] - luma[:-2, :])
+
+        gxx = gx * gx
+        gyy = gy * gy
+        gxy = gx * gy
+
+        # Suavização 3x3 do tensor de estrutura
+        pad_xx = np.pad(gxx, 1, mode="edge")
+        pad_yy = np.pad(gyy, 1, mode="edge")
+        pad_xy = np.pad(gxy, 1, mode="edge")
+        jxx = np.zeros_like(gxx)
+        jyy = np.zeros_like(gyy)
+        jxy = np.zeros_like(gxy)
+        for dy in range(3):
+            for dx in range(3):
+                jxx += pad_xx[dy : dy + altura, dx : dx + largura]
+                jyy += pad_yy[dy : dy + altura, dx : dx + largura]
+                jxy += pad_xy[dy : dy + altura, dx : dx + largura]
+        jxx /= 9.0
+        jyy /= 9.0
+        jxy /= 9.0
+
+        traco = jxx + jyy
+        diff = jxx - jyy
+        rad_tensor = np.sqrt(np.maximum(0.0, diff * diff + 4.0 * jxy * jxy))
+        coerencia = np.where(traco > 4.0, rad_tensor / np.maximum(1e-4, traco + 2.0), 0.0).astype(np.float32)
+        coerencia = np.clip(coerencia, 0.0, 1.0)
+
+        # Autovetor menor (direção ao longo do fio = perpendicular ao gradiente dominante)
+        theta_grad = 0.5 * np.arctan2(2.0 * jxy, diff)
+        theta_fio = theta_grad + (math.pi * 0.5)
+        tx = np.cos(theta_fio).astype(np.float32)
+        ty = np.sin(theta_fio).astype(np.float32)
+
+        if mapa_cabelo is not None:
+            m_cab = np.asarray(mapa_cabelo, dtype=np.float32)
+            ativo = (m_cab > 0.05) & (coerencia > 0.08)
+        else:
+            ativo = coerencia > 0.08
+
+        pixels_orientados = int(np.sum(ativo))
+        if pixels_orientados > 0:
+            coerencia_media = float(np.mean(coerencia[ativo]))
+            ang_dom = float(math.degrees(0.5 * math.atan2(
+                float(np.mean(np.sin(2.0 * theta_fio[ativo]))),
+                float(np.mean(np.cos(2.0 * theta_fio[ativo]))),
+            )))
+        else:
+            coerencia_media = 0.0
+            ang_dom = 0.0
+
+        return {
+            "coerencia_media": round(coerencia_media, 4),
+            "angulo_dominante_graus": round(ang_dom, 2),
+            "pixels_orientados": pixels_orientados,
+            "mapa_coerencia": coerencia,
+            "mapa_tx": tx,
+            "mapa_ty": ty,
+        }
+
+    luma = [
+        [0.299 * float(grade[y][x][0]) + 0.587 * float(grade[y][x][1]) + 0.114 * float(grade[y][x][2]) for x in range(largura)]
+        for y in range(altura)
+    ]
+    gxx = [[0.0] * largura for _ in range(altura)]
+    gyy = [[0.0] * largura for _ in range(altura)]
+    gxy = [[0.0] * largura for _ in range(altura)]
+
+    for y in range(1, altura - 1):
+        for x in range(1, largura - 1):
+            gx = 0.5 * (luma[y][x + 1] - luma[y][x - 1])
+            gy = 0.5 * (luma[y + 1][x] - luma[y - 1][x])
+            gxx[y][x] = gx * gx
+            gyy[y][x] = gy * gy
+            gxy[y][x] = gx * gy
+
+    mapa_coerencia = [[0.0] * largura for _ in range(altura)]
+    mapa_tx = [[1.0] * largura for _ in range(altura)]
+    mapa_ty = [[0.0] * largura for _ in range(altura)]
+
+    soma_coer = 0.0
+    soma_cos2 = 0.0
+    soma_sin2 = 0.0
+    pixels_orientados = 0
+
+    for y in range(1, altura - 1):
+        for x in range(1, largura - 1):
+            w_cab = float(mapa_cabelo[y][x]) if mapa_cabelo is not None else 1.0
+            jxx = jyy = jxy = 0.0
+            for yy in (y - 1, y, y + 1):
+                for xx in (x - 1, x, x + 1):
+                    jxx += gxx[yy][xx]
+                    jyy += gyy[yy][xx]
+                    jxy += gxy[yy][xx]
+            jxx /= 9.0
+            jyy /= 9.0
+            jxy /= 9.0
+
+            traco = jxx + jyy
+            if traco <= 4.0:
+                continue
+            diff = jxx - jyy
+            rad_t = math.sqrt(max(0.0, diff * diff + 4.0 * jxy * jxy))
+            coer = clamp_valor(rad_t / max(1e-4, traco + 2.0), 0.0, 1.0)
+            theta_fio = 0.5 * math.atan2(2.0 * jxy, diff) + (math.pi * 0.5)
+            mapa_coerencia[y][x] = coer
+            mapa_tx[y][x] = math.cos(theta_fio)
+            mapa_ty[y][x] = math.sin(theta_fio)
+
+            if w_cab > 0.05 and coer > 0.08:
+                soma_coer += coer
+                soma_cos2 += math.cos(2.0 * theta_fio)
+                soma_sin2 += math.sin(2.0 * theta_fio)
+                pixels_orientados += 1
+
+    coerencia_media = soma_coer / pixels_orientados if pixels_orientados > 0 else 0.0
+    ang_dom = (
+        math.degrees(0.5 * math.atan2(soma_sin2 / pixels_orientados, soma_cos2 / pixels_orientados))
+        if pixels_orientados > 0
+        else 0.0
+    )
+    return {
+        "coerencia_media": round(coerencia_media, 4),
+        "angulo_dominante_graus": round(ang_dom, 2),
+        "pixels_orientados": pixels_orientados,
+        "mapa_coerencia": mapa_coerencia,
+        "mapa_tx": mapa_tx,
+        "mapa_ty": mapa_ty,
+    }
+
+
+def realcar_fios_direcional(
+    grade: Any,
+    largura: int,
+    altura: int,
+    mapa_cabelo: Any,
+    mapa_brilho: Any,
+    mapa_protecao: Any,
+    tensor_fios: Dict[str, Any],
+    definicao_fios: float,
+    correcao_contorno: float,
+) -> Any:
+    """
+    1. O que é essa função: Realçador direcional anisotrópico de fios guiado pelo tensor de estrutura capilar.
+    2. Para que serve: Aumentar nitidez entre fios vizinhos (corte transversal) e fechar micro-falhas ao longo do fio (suavização longitudinal) sem ruído granulado.
+    3. O que ela faz na imagem: Amostra vizinhos na direção tangente (tx, ty) e na normal (-ty, tx), reforça micro-contrastes transversais e protege reflexos especulares.
+    4. Quando é executada: Dentro de executar_motor_cabelo após ajuste de cor/grisalho.
+    5. Quais dados recebe: grade RGB, largura, altura, mapas de cabelo/brilho/proteção, tensor_fios, definicao_fios e correcao_contorno.
+    6. Quais dados devolve: Matriz RGB float realçada direcionalmente apenas dentro da máscara de cabelo livre.
+    7. Quais bibliotecas utiliza: math, typing e numpy quando disponível.
+    8. Quais outras funções chama: clamp_valor.
+    9. Quais parâmetros controla: Ganho direcional transversal e suavização longitudinal limitada.
+    10. Quais restrições possui: Nunca altera áreas bloqueadas nem estoura reflexos especulares do cabelo.
+    11. O que pode acontecer se for modificada: Ganho excessivo gera fios artificiais com halos brancos.
+    """
+    if altura < 3 or largura < 3 or (definicao_fios <= 0.02 and correcao_contorno <= 0.02):
+        return grade
+
+    mapa_coer = tensor_fios.get("mapa_coerencia")
+    mapa_tx = tensor_fios.get("mapa_tx")
+    mapa_ty = tensor_fios.get("mapa_ty")
+    if mapa_coer is None or mapa_tx is None or mapa_ty is None:
+        return grade
+
+    if TEM_NUMPY and np is not None:
+        arr = np.asarray(grade, dtype=np.float32)
+        m_cab = np.asarray(mapa_cabelo, dtype=np.float32)
+        m_bri = np.asarray(mapa_brilho, dtype=np.float32)
+        m_prot = np.asarray(mapa_protecao, dtype=np.float32)
+        coer = np.asarray(mapa_coer, dtype=np.float32)
+        tx = np.asarray(mapa_tx, dtype=np.float32)
+        ty = np.asarray(mapa_ty, dtype=np.float32)
+
+        ativo = np.zeros((altura, largura), dtype=bool)
+        ativo[1:-1, 1:-1] = (m_cab[1:-1, 1:-1] > 0.01) & (m_prot[1:-1, 1:-1] < 0.99)
+        if not np.any(ativo):
+            return grade
+
+        ys, xs = np.meshgrid(np.arange(altura), np.arange(largura), indexing="ij")
+        # Passos inteiros arredondados na tangente (ao longo do fio) e normal (corte transversal)
+        step_tx = np.rint(tx).astype(np.int32)
+        step_ty = np.rint(ty).astype(np.int32)
+        step_nx = np.rint(-ty).astype(np.int32)
+        step_ny = np.rint(tx).astype(np.int32)
+
+        xp_t = np.clip(xs + step_tx, 0, largura - 1)
+        xm_t = np.clip(xs - step_tx, 0, largura - 1)
+        yp_t = np.clip(ys + step_ty, 0, altura - 1)
+        ym_t = np.clip(ys - step_ty, 0, altura - 1)
+
+        xp_n = np.clip(xs + step_nx, 0, largura - 1)
+        xm_n = np.clip(xs - step_nx, 0, largura - 1)
+        yp_n = np.clip(ys + step_ny, 0, altura - 1)
+        ym_n = np.clip(ys - step_ny, 0, altura - 1)
+
+        along_med = 0.5 * (arr[yp_t, xp_t] + arr[ym_t, xm_t])
+        across_med = 0.5 * (arr[yp_n, xp_n] + arr[ym_n, xm_n])
+
+        ganho_trans = np.clip(definicao_fios * (0.30 + 0.70 * coer) * (1.0 - 0.55 * m_bri) * 0.52, 0.0, 0.55)[:, :, None]
+        borda_w = np.where(m_cab < 0.72, 1.0, 0.35).astype(np.float32)
+        mix_long = np.clip(correcao_contorno * borda_w * (0.25 + 0.55 * coer) * 0.32, 0.0, 0.35)[:, :, None]
+
+        # Suavização sutil ao longo do fio + realce de contraste entre fios vizinhos
+        base_fio = arr + mix_long * (along_med - arr)
+        realcada = base_fio + ganho_trans * (arr - across_med)
+
+        peso = np.clip(m_cab * (1.0 - m_prot), 0.0, 1.0)[:, :, None]
+        saida_np = np.where(ativo[:, :, None], np.clip(arr + peso * (realcada - arr), 0.0, 255.0), arr).astype(np.float32)
+        return saida_np if isinstance(grade, np.ndarray) else saida_np.tolist()
+
+    saida = [[[px[0], px[1], px[2]] for px in linha] for linha in grade]
+    for y in range(1, altura - 1):
+        for x in range(1, largura - 1):
+            w_c = mapa_cabelo[y][x]
+            if w_c <= 0.01 or mapa_protecao[y][x] >= 0.99:
+                continue
+            peso = clamp_valor(w_c * (1.0 - mapa_protecao[y][x]), 0.0, 1.0)
+            coer = float(mapa_coer[y][x])
+            tx_v = float(mapa_tx[y][x])
+            ty_v = float(mapa_ty[y][x])
+
+            stx = int(round(tx_v))
+            sty = int(round(ty_v))
+            snx = int(round(-ty_v))
+            sny = int(round(tx_v))
+
+            xtp = max(0, min(largura - 1, x + stx))
+            ytp = max(0, min(altura - 1, y + sty))
+            xtm = max(0, min(largura - 1, x - stx))
+            ytm = max(0, min(altura - 1, y - sty))
+
+            xnp = max(0, min(largura - 1, x + snx))
+            ynp = max(0, min(altura - 1, y + sny))
+            xnm = max(0, min(largura - 1, x - snx))
+            ynm = max(0, min(altura - 1, y - sny))
+
+            brilho = float(mapa_brilho[y][x])
+            ganho_trans = clamp_valor(definicao_fios * (0.30 + 0.70 * coer) * (1.0 - 0.55 * brilho) * 0.52, 0.0, 0.55)
+            borda_w = 1.0 if w_c < 0.72 else 0.35
+            mix_long = clamp_valor(correcao_contorno * borda_w * (0.25 + 0.55 * coer) * 0.32, 0.0, 0.35)
+
+            for c in range(3):
+                vc = float(grade[y][x][c])
+                along = 0.5 * (float(grade[ytp][xtp][c]) + float(grade[ytm][xtm][c]))
+                across = 0.5 * (float(grade[ynp][xnp][c]) + float(grade[ynm][xnm][c]))
+                base_fio = vc + mix_long * (along - vc)
+                realc = base_fio + ganho_trans * (vc - across)
+                saida[y][x][c] = clamp_valor(vc + peso * (realc - vc), 0.0, 255.0)
+    return saida
 
 
 def ajustar_volume_capilar(
@@ -161,19 +451,19 @@ def executar_motor_cabelo(
     intensidade_global: float = 1.0,
 ) -> Dict[str, Any]:
     """
-    1. O que é essa função: Controlador completo do Motor de Cabelo em CPU local.
-    2. Para que serve: Tratar contorno, volume, tonalidade/pigmentação, fios grisalhos e nitidez dos fios capilares.
+    1. O que é essa função: Controlador completo do Motor de Cabelo direcional em CPU local.
+    2. Para que serve: Tratar contorno, volume, tonalidade/pigmentação, fios grisalhos e nitidez direcional acompanhando a orientação real dos fios.
     3. O que ela faz na imagem:
        a) Ajusta volume dentro da máscara capilar respeitando áreas protegidas.
-       b) Modifica cor/redução de fios brancos preservando brilho especular para não artificializar.
-       c) Aplica realce direcional nos fios conforme energia de borda local.
-       d) Preenche micro-falhas isoladas de contorno próximas à borda da máscara.
+       b) Calcula o tensor de orientação e coerência direcional dos fios capilares.
+       c) Modifica cor/redução de fios brancos ou prateamento gradual preservando brilho especular natural.
+       d) Aplica realce direcional transversal e preenchimento longitudinal de micro-falhas no contorno.
     4. Quando é executada: Etapa 11 do pipeline integrado quando há máscaras capilares ativas.
     5. Quais dados recebe: grade RGB float, largura, altura, segmentacao_cabelo, mapa_protecao, params_cabelo, intensidade_global.
-    6. Quais dados devolve: Dicionário com 'grade_saida', 'executado', 'pixels_processados', 'tempo_ms' e 'operacoes'.
+    6. Quais dados devolve: Dicionário com 'grade_saida', 'executado', 'pixels_processados', 'coerencia_direcional_media', 'angulo_dominante_graus', 'tempo_ms' e 'operacoes'.
     7. Quais bibliotecas utiliza: time, typing, numpy, opencv, scipy e engine.segmentation.
-    8. Quais outras funções chama: ajustar_volume_capilar, clamp_valor.
-    9. Quais parâmetros controla: ajuste_volume, intensidade_cor, reducao_fios_brancos, tom_alvo_rgb, definicao_fios, correcao_contorno.
+    8. Quais outras funções chama: ajustar_volume_capilar, calcular_orientacao_fios_tensor, realcar_fios_direcional, clamp_valor.
+    9. Quais parâmetros controla: ajuste_volume, intensidade_cor, reducao_fios_brancos, prateamento_progressivo, tom_alvo_rgb, definicao_fios, correcao_contorno.
     10. Quais restrições possui: Só atua dentro das máscaras capilares pintadas; preserva identidade e reflexos luminosos reais.
     11. O que pode acontecer se for modificada: Tingir sem preservar brilho especular deixa os fios com aparência de tinta chapada.
     """
@@ -185,6 +475,8 @@ def executar_motor_cabelo(
             "grade_saida": grade,
             "executado": False,
             "pixels_processados": 0,
+            "coerencia_direcional_media": 0.0,
+            "angulo_dominante_graus": 0.0,
             "tempo_ms": 0.0,
             "operacoes": ["Motor de cabelo ignorado: nenhuma máscara capilar ativa pintada."],
         }
@@ -207,6 +499,10 @@ def executar_motor_cabelo(
     if abs(ajuste_vol) > 0.005:
         operacoes.append(f"Ajuste seguro de volume capilar (fator={ajuste_vol:+.2f})")
 
+    tensor_fios = calcular_orientacao_fios_tensor(trabalho, largura, altura, segmentacao_cabelo)
+    coer_media = float(tensor_fios.get("coerencia_media", 0.0))
+    ang_dom = float(tensor_fios.get("angulo_dominante_graus", 0.0))
+
     if TEM_NUMPY and np is not None and altura >= 3 and largura >= 3:
         arr_orig = np.asarray(grade, dtype=np.float32)
         arr_trab = np.asarray(trabalho, dtype=np.float32)
@@ -225,8 +521,9 @@ def executar_motor_cabelo(
         luma = 0.299 * r + 0.587 * g + 0.114 * b
 
         if direcao_etaria == "envelhecimento" and prateamento > 0.02:
-            fator_prata = np.clip(prateamento * (0.45 + 0.55 * m_energia) * (1.0 - 0.65 * m_brilho), 0.0, 0.78)
-            luma_gris = np.clip(luma * (1.0 + 0.32 * prateamento) + 18.0 * prateamento, 0.0, 232.0)
+            # Prateamento progressivo guiado por energia dos fios e preservação de brilho especular
+            fator_prata = np.clip(prateamento * (0.42 + 0.58 * m_energia) * (1.0 - 0.65 * m_brilho), 0.0, 0.78)
+            luma_gris = np.clip(luma * (1.0 + 0.30 * prateamento) + 16.0 * prateamento, 0.0, 232.0)
             nr = r + fator_prata * (luma_gris - r)
             ng = g + fator_prata * (luma_gris - g)
             nb = b + fator_prata * (luma_gris * 0.99 - b)
@@ -246,30 +543,26 @@ def executar_motor_cabelo(
             ng = g + fator_cor * (alvo_g * escala_luma - g)
             nb = b + fator_cor * (alvo_b * escala_luma - b)
 
-        novo = np.stack([nr, ng, nb], axis=2).astype(np.float32)
-
-        if def_fios > 0.02:
-            med4 = np.zeros_like(arr_trab)
-            med4[1:-1, 1:-1] = 0.25 * (
-                arr_trab[:-2, 1:-1] + arr_trab[2:, 1:-1] + arr_trab[1:-1, :-2] + arr_trab[1:-1, 2:]
-            )
-            ganho_fio = (def_fios * (0.35 + 0.65 * m_energia) * 0.48)[:, :, None]
-            novo = novo + (arr_trab - med4) * ganho_fio
-
-        if corr_contorno > 0.02:
-            viz_h = np.zeros_like(arr_trab)
-            viz_h[:, 1:-1] = 0.5 * (arr_trab[:, :-2] + arr_trab[:, 2:])
-            borda_mask = (m_cab < 0.7)[:, :, None]
-            mix_borda = corr_contorno * 0.25
-            novo = np.where(borda_mask, novo + mix_borda * (viz_h - novo), novo)
-
+        novo_cor = np.stack([nr, ng, nb], axis=2).astype(np.float32)
         peso = np.clip(m_cab * (1.0 - m_prot), 0.0, 1.0)[:, :, None]
-        blend = np.clip(arr_trab + peso * (novo - arr_trab), 0.0, 255.0)
-        saida_np = np.where(ativo[:, :, None], blend, arr_trab).astype(np.float32)
+        blend_cor = np.where(ativo[:, :, None], np.clip(arr_trab + peso * (novo_cor - arr_trab), 0.0, 255.0), arr_trab)
+
+        saida_np = realcar_fios_direcional(
+            blend_cor,
+            largura,
+            altura,
+            m_cab,
+            m_brilho,
+            m_prot,
+            tensor_fios,
+            def_fios,
+            corr_contorno,
+        )
+        saida_np = np.asarray(saida_np, dtype=np.float32)
         saida_np = np.where(m_prot[:, :, None] >= 0.99, arr_orig, saida_np).astype(np.float32)
 
         operacoes.append(
-            f"Processamento capilar ({direcao_etaria}: tonalidade + fios + contorno) em {pixels_processados} px preservando reflexos"
+            f"Processamento capilar direcional ({direcao_etaria}: tensor ângulo={ang_dom:.1f}°, coerência={coer_media:.2f}) em {pixels_processados} px preservando reflexos"
         )
 
         grade_saida: Any = saida_np if isinstance(grade, np.ndarray) else saida_np.tolist()
@@ -283,6 +576,8 @@ def executar_motor_cabelo(
             "grade_saida": grade_saida,
             "executado": pixels_processados > 0,
             "pixels_processados": pixels_processados,
+            "coerencia_direcional_media": coer_media,
+            "angulo_dominante_graus": ang_dom,
             "tempo_ms": round((time.perf_counter() - inicio) * 1000.0, 2),
             "operacoes": operacoes,
         }
@@ -302,11 +597,11 @@ def executar_motor_cabelo(
 
             if direcao_etaria == "envelhecimento" and prateamento > 0.02:
                 fator_prata = clamp_valor(
-                    prateamento * (0.45 + 0.55 * mapa_energia[y][x]) * (1.0 - 0.65 * brilho_spec),
+                    prateamento * (0.42 + 0.58 * mapa_energia[y][x]) * (1.0 - 0.65 * brilho_spec),
                     0.0,
                     0.78,
                 )
-                luma_gris = clamp_valor(luma * (1.0 + 0.32 * prateamento) + 18.0 * prateamento, 0.0, 232.0)
+                luma_gris = clamp_valor(luma * (1.0 + 0.30 * prateamento) + 16.0 * prateamento, 0.0, 232.0)
                 nr = r + fator_prata * (luma_gris - r)
                 ng = g + fator_prata * (luma_gris - g)
                 nb = b + fator_prata * (luma_gris * 0.99 - b)
@@ -331,31 +626,26 @@ def executar_motor_cabelo(
                 ng = g + fator_cor * (cor_pig_g - g)
                 nb = b + fator_cor * (cor_pig_b - b)
 
-            if def_fios > 0.02:
-                med_r = 0.25 * (trabalho[y - 1][x][0] + trabalho[y + 1][x][0] + trabalho[y][x - 1][0] + trabalho[y][x + 1][0])
-                med_g = 0.25 * (trabalho[y - 1][x][1] + trabalho[y + 1][x][1] + trabalho[y][x - 1][1] + trabalho[y][x + 1][1])
-                med_b = 0.25 * (trabalho[y - 1][x][2] + trabalho[y + 1][x][2] + trabalho[y][x - 1][2] + trabalho[y][x + 1][2])
-                ganho_fio = def_fios * (0.35 + 0.65 * mapa_energia[y][x]) * 0.48
-                nr += (r - med_r) * ganho_fio
-                ng += (g - med_g) * ganho_fio
-                nb += (b - med_b) * ganho_fio
-
-            if corr_contorno > 0.02 and w_c < 0.7:
-                viz_r = 0.5 * (trabalho[y][x - 1][0] + trabalho[y][x + 1][0])
-                viz_g = 0.5 * (trabalho[y][x - 1][1] + trabalho[y][x + 1][1])
-                viz_b = 0.5 * (trabalho[y][x - 1][2] + trabalho[y][x + 1][2])
-                mix_borda = corr_contorno * 0.25
-                nr = nr + mix_borda * (viz_r - nr)
-                ng = ng + mix_borda * (viz_g - ng)
-                nb = nb + mix_borda * (viz_b - nb)
-
             saida[y][x][0] = clamp_valor(r + peso * (nr - r), 0.0, 255.0)
             saida[y][x][1] = clamp_valor(g + peso * (ng - g), 0.0, 255.0)
             saida[y][x][2] = clamp_valor(b + peso * (nb - b), 0.0, 255.0)
             pixels_processados += 1
 
+    if pixels_processados > 0 and (def_fios > 0.02 or corr_contorno > 0.02):
+        saida = realcar_fios_direcional(
+            saida,
+            largura,
+            altura,
+            mapa_cabelo,
+            mapa_brilho,
+            mapa_protecao,
+            tensor_fios,
+            def_fios,
+            corr_contorno,
+        )
+
     operacoes.append(
-        f"Processamento capilar ({direcao_etaria}: tonalidade + fios + contorno) em {pixels_processados} px preservando reflexos"
+        f"Processamento capilar direcional ({direcao_etaria}: tensor ângulo={ang_dom:.1f}°, coerência={coer_media:.2f}) em {pixels_processados} px preservando reflexos"
     )
 
     tempo_ms = round((time.perf_counter() - inicio) * 1000.0, 2)
@@ -363,6 +653,8 @@ def executar_motor_cabelo(
         "grade_saida": saida,
         "executado": pixels_processados > 0,
         "pixels_processados": pixels_processados,
+        "coerencia_direcional_media": coer_media,
+        "angulo_dominante_graus": ang_dom,
         "tempo_ms": tempo_ms,
         "operacoes": operacoes,
     }

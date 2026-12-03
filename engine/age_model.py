@@ -1142,6 +1142,9 @@ class AgeModelExecutor:
         tamanho_bloco = int(perfil_cpu["tamanho_bloco_px"])
         blocos_processados = 0
         objetos_liberados = 0
+        dobras_jacobiano_total = 0
+        jacobiano_minimo_global = 1.0
+        pixels_jacobiano_avaliados = 0
 
         interpolacoes.append(f"Interpolação {metodo_interp} com suavização Hermite e normalização multi-articular")
         operacoes_executadas.append(
@@ -1256,6 +1259,19 @@ class AgeModelExecutor:
                 mapa_y_bloco = mapa_src_y[rec_ini:rec_fim]
                 peso_prot_bloco = peso_protegido[rec_ini:rec_fim]
 
+                if mapa_x_bloco.shape[0] >= 3 and largura >= 3:
+                    jxx = 0.5 * (mapa_x_bloco[1:-1, 2:] - mapa_x_bloco[1:-1, :-2])
+                    jxy = 0.5 * (mapa_x_bloco[2:, 1:-1] - mapa_x_bloco[:-2, 1:-1])
+                    jyx = 0.5 * (mapa_y_bloco[1:-1, 2:] - mapa_y_bloco[1:-1, :-2])
+                    jyy = 0.5 * (mapa_y_bloco[2:, 1:-1] - mapa_y_bloco[:-2, 1:-1])
+                    det_j = jxx * jyy - jxy * jyx
+                    val_j = peso_prot_bloco[1:-1, 1:-1] < 0.99
+                    n_j = int(np.sum(val_j))
+                    if n_j > 0:
+                        pixels_jacobiano_avaliados += n_j
+                        dobras_jacobiano_total += int(np.sum(val_j & (det_j <= 0.0)))
+                        jacobiano_minimo_global = min(jacobiano_minimo_global, float(np.min(det_j[val_j])))
+
                 if metodo_interp == "spline_scipy" and TEM_SCIPY and scipy_ndimage is not None:
                     canais = [
                         scipy_ndimage.map_coordinates(
@@ -1332,8 +1348,15 @@ class AgeModelExecutor:
                         imagem_saida.append([tuple(px) for px in imagem_normalizada[y]])
                     continue
 
+                mapa_src_bloco_x: List[List[float]] = []
+                mapa_src_bloco_y: List[List[float]] = []
+                prot_bloco_py: List[List[float]] = []
+
                 for y in range(y_ini, y_fim):
                     linha_saida: List[Tuple[int, int, int]] = []
+                    linha_sx: List[float] = []
+                    linha_sy: List[float] = []
+                    linha_pr: List[float] = []
                     linha_iso = mapa_isolamento[y]
                     for x in range(largura):
                         peso_bloq_max = 0.0
@@ -1390,9 +1413,32 @@ class AgeModelExecutor:
                             dy_acc /= peso_soma
                         src_x = float(x) + dx_acc
                         src_y = float(y) + dy_acc
+                        linha_sx.append(src_x)
+                        linha_sy.append(src_y)
+                        linha_pr.append(peso_bloq_max)
 
                         linha_saida.append(interpolar_bilinear_grade(imagem_normalizada, largura, altura, src_x, src_y))
                     imagem_saida.append(linha_saida)
+                    mapa_src_bloco_x.append(linha_sx)
+                    mapa_src_bloco_y.append(linha_sy)
+                    prot_bloco_py.append(linha_pr)
+
+                bh_py = len(mapa_src_bloco_x)
+                if bh_py >= 3 and largura >= 3:
+                    for ry in range(1, bh_py - 1):
+                        for rx in range(1, largura - 1):
+                            if prot_bloco_py[ry][rx] >= 0.99:
+                                continue
+                            jxx = 0.5 * (mapa_src_bloco_x[ry][rx + 1] - mapa_src_bloco_x[ry][rx - 1])
+                            jxy = 0.5 * (mapa_src_bloco_x[ry + 1][rx] - mapa_src_bloco_x[ry - 1][rx])
+                            jyx = 0.5 * (mapa_src_bloco_y[ry][rx + 1] - mapa_src_bloco_y[ry][rx - 1])
+                            jyy = 0.5 * (mapa_src_bloco_y[ry + 1][rx] - mapa_src_bloco_y[ry - 1][rx])
+                            det_j = jxx * jyy - jxy * jyx
+                            pixels_jacobiano_avaliados += 1
+                            if det_j < jacobiano_minimo_global:
+                                jacobiano_minimo_global = det_j
+                            if det_j <= 0.0:
+                                dobras_jacobiano_total += 1
             operacoes_executadas.append("Remapeamento final executado em blocos com interpolador bilinear Python puro")
 
         del mapa_isolamento
@@ -1426,6 +1472,11 @@ class AgeModelExecutor:
                 "proteger_roupas": proteger_roupas,
                 "pixels_fundo_protegidos": iso_res["pixels_fundo_protegidos"],
                 "usou_contorno_pessoa": iso_res["usou_contorno_pessoa"],
+            },
+            "integridade_malha_base": {
+                "dobras_jacobiano_negativo": dobras_jacobiano_total,
+                "jacobiano_minimo": round(jacobiano_minimo_global, 4),
+                "pixels_avaliados": pixels_jacobiano_avaliados,
             },
             "otimizacao_cpu": {
                 "perfil_id": perfil_cpu["id"],

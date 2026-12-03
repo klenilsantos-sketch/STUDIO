@@ -6,6 +6,7 @@ import type {
   JointPointState,
   MaskRegionState,
   TechnicalReport,
+  VisionDetectResponse,
 } from '../types/studio';
 import {
   avaliarQualidadeWeb,
@@ -474,6 +475,7 @@ export async function executarMotorGeometricoNavegador(params: {
   intensidadeGlobal: number;
   enginesConfig?: Record<string, EngineModuleConfig>;
   cpuProfile?: CpuProfileConfig | null;
+  visionAnalysis?: VisionDetectResponse | null;
   onProgress: (pct: number, etapa: string) => void;
 }): Promise<{
   sucesso: boolean;
@@ -501,6 +503,7 @@ export async function executarMotorGeometricoNavegador(params: {
       intensidadeGlobal,
       enginesConfig,
       cpuProfile,
+      visionAnalysis,
       onProgress,
     } = params;
 
@@ -689,12 +692,16 @@ export async function executarMotorGeometricoNavegador(params: {
     const blocosTotais = Math.max(1, Math.ceil(h / blocoPx));
 
     let pixelsFundoProtegidos = 0;
+    let campoDx: Float32Array | null = null;
+    let campoDy: Float32Array | null = null;
 
     // ETAPA 6: Proporções Corporais Articuladas por Ossos + Remapeamento Inverso
     if (motorHabilitado('proporcoes_corporais', true) && transformacoes.length > 0) {
       onProgress(35, '6/15 Executando deformação corporal articulada por ossos e isolamento de fundo');
       motoresExecutados.push('proporcoes_corporais');
       funcoesExecutadas.push('resolverSegmentoOsseoWeb', 'construirMapaIsolamentoFundoWeb', 'aplicarRestricoesSeguranca');
+      campoDx = new Float32Array(w * h);
+      campoDy = new Float32Array(w * h);
       const { mapaIso, pixelsProtegidos } = construirMapaIsolamentoFundoWeb(
         srcData,
         w,
@@ -789,6 +796,8 @@ export async function executarMotorGeometricoNavegador(params: {
                   }
                 }
               }
+              campoDx[idx] = dxAcc;
+              campoDy[idx] = dyAcc;
               srcX += dxAcc;
               srcY += dyAcc;
             }
@@ -882,25 +891,44 @@ export async function executarMotorGeometricoNavegador(params: {
 
     // ETAPA 8: Reconstrução e Tratamento de Pele (rosto e corpo)
     const cfgPele = (enginesConfig?.reconstrucao_pele?.parametros || profile.motores?.reconstrucao_pele) as Record<string, unknown> | undefined;
+    let peleMultiescalaResumo: { harmonizacao_macro_px: number; poros_preservados: boolean; pixels_alterados: number } | null = null;
     if (temPeleAlvo && skinMap && motorHabilitado('reconstrucao_pele', true)) {
-      onProgress(74, '8/15 Aplicando filtro bilateral e equalização luminosa de pele');
-      const resPele = executarReconstrucaoPeleWeb(dstData, w, h, mapaPeleAlvo, mapaProtecao, skinMap, {
-        uniformizacaoTom: lerNum(cfgPele, 'uniformizacao_tom', 0.55),
-        suavizacaoBilateral: lerNum(cfgPele, 'suavizacao_bilateral', 0.45) * clamp(intensidadeGlobal, 0.2, 1.3),
-        preservacaoTextura: lerNum(cfgPele, 'preservacao_textura', 0.82),
-        equalizacaoIluminacao: lerNum(cfgPele, 'equalizacao_iluminacao', 0.38),
-      });
+      onProgress(74, '8/15 Aplicando filtro bilateral e harmonização macro rosto↔corpo');
+      const resPele = executarReconstrucaoPeleWeb(
+        dstData,
+        w,
+        h,
+        mapaPeleAlvo,
+        mapaProtecao,
+        skinMap,
+        {
+          uniformizacaoTom: lerNum(cfgPele, 'uniformizacao_tom', 0.55),
+          suavizacaoBilateral: lerNum(cfgPele, 'suavizacao_bilateral', 0.45) * clamp(intensidadeGlobal, 0.2, 1.3),
+          preservacaoTextura: lerNum(cfgPele, 'preservacao_textura', 0.82),
+          equalizacaoIluminacao: lerNum(cfgPele, 'equalizacao_iluminacao', 0.38),
+          harmonizacaoMacroTom: lerNum(cfgPele, 'harmonizacao_macro_tom', 0.45),
+        },
+        mapaFacialCombinado,
+      );
+      peleMultiescalaResumo = {
+        harmonizacao_macro_px: resPele.harmonizacaoMacroPx,
+        poros_preservados: resPele.porosPreservados,
+        pixels_alterados: resPele.pixelsAlterados,
+      };
       motoresExecutados.push('reconstrucao_pele');
       funcoesExecutadas.push('executarReconstrucaoPeleWeb');
-      operacoesExecutadas.push(`Tratamento de pele bilateral YCbCr e luz aplicado (${resPele.pixelsAlterados} pixels)`);
-      sequencia.push('8. Reconstrução da pele facial/corporal anti-plastificação');
+      operacoesExecutadas.push(
+        `Tratamento de pele bilateral e harmonização macro YCbCr aplicado (${resPele.pixelsAlterados} pixels, macro=${resPele.harmonizacaoMacroPx} px)`,
+      );
+      sequencia.push('8. Reconstrução da pele facial/corporal anti-plastificação e harmonização macro');
       await new Promise((r) => setTimeout(r, 8));
     }
 
     // ETAPA 9: Motor de Cabelo
     const cfgCab = (enginesConfig?.cabelo?.parametros || profile.motores?.cabelo) as Record<string, unknown> | undefined;
+    let cabeloDirecionalResumo: { coerencia_direcional_media: number; angulo_dominante_graus: number; pixels_alterados: number } | null = null;
     if (mapaCabelo && motorHabilitado('cabelo', true)) {
-      onProgress(84, '9/15 Executando motor capilar (tonalidade e definição de fios)');
+      onProgress(84, '9/15 Executando motor capilar direcional (tensor de estrutura)');
       const resCab = executarMotorCabeloWeb(dstData, w, h, mapaCabelo, mapaProtecao, {
         direcaoEtaria,
         intensidadeCor: lerNum(cfgCab, 'intensidade_cor', 0.35) * clamp(intensidadeGlobal, 0.2, 1.3),
@@ -908,27 +936,42 @@ export async function executarMotorGeometricoNavegador(params: {
         prateamentoProgressivo: lerNum(cfgCab, 'prateamento_progressivo', 0) * clamp(intensidadeGlobal, 0.2, 1.3),
         definicaoFios: lerNum(cfgCab, 'definicao_fios', 0.45),
       });
+      cabeloDirecionalResumo = {
+        coerencia_direcional_media: resCab.coerenciaDirecionalMedia,
+        angulo_dominante_graus: resCab.anguloDominanteGraus,
+        pixels_alterados: resCab.pixelsAlterados,
+      };
       motoresExecutados.push('cabelo');
       funcoesExecutadas.push('executarMotorCabeloWeb');
-      operacoesExecutadas.push(`Motor capilar (${direcaoEtaria}) aplicado (${resCab.pixelsAlterados} pixels com brilho preservado)`);
-      sequencia.push(`9. Motor capilar (${direcaoEtaria}) com preservação de brilho especular`);
+      operacoesExecutadas.push(
+        `Motor capilar direcional (${direcaoEtaria}) aplicado (${resCab.pixelsAlterados} px, coerência=${resCab.coerenciaDirecionalMedia})`,
+      );
+      sequencia.push(`9. Motor capilar direcional (${direcaoEtaria}) com proteção especular`);
       await new Promise((r) => setTimeout(r, 8));
     }
 
     // ETAPA 10: Reconstrução Conservadora de Detalhes
     const mapaDetalhes = combinarMapasPorIds(editaveis, mapasPorRegiao, IDS_DETALHES, w * h);
     const cfgDet = (enginesConfig?.reconstrucao_detalhes?.parametros || profile.motores?.reconstrucao_detalhes) as Record<string, unknown> | undefined;
+    let detalhesMultiescalaResumo: { escalas_aplicadas: string[]; pixels_alterados: number; motivo?: string } | null = null;
     if (mapaDetalhes && motorHabilitado('reconstrucao_detalhes', true)) {
-      onProgress(92, '10/15 Auditando informação real para reconstrução de detalhes');
+      onProgress(92, '10/15 Auditando informação real para reconstrução multiescala de detalhes');
       const resDet = executarReconstrucaoDetalhesWeb(dstData, w, h, mapaDetalhes, mapaProtecao, {
         nitidezOlhosLabios: lerNum(cfgDet, 'nitidez_olhos_labios', 0.45),
         contrasteMicrodetalhes: lerNum(cfgDet, 'contraste_microdetalhes', 0.35),
       });
+      detalhesMultiescalaResumo = {
+        escalas_aplicadas: resDet.escalasAplicadas,
+        pixels_alterados: resDet.pixelsAlterados,
+        motivo: resDet.limitacao,
+      };
       if (resDet.executado) {
         motoresExecutados.push('reconstrucao_detalhes');
         funcoesExecutadas.push('executarReconstrucaoDetalhesWeb');
-        operacoesExecutadas.push(`Reconstrução conservadora de detalhes (${resDet.pixelsAlterados} pixels reais realçados)`);
-        sequencia.push('10. Reconstrução de detalhes baseada em informação verificada');
+        operacoesExecutadas.push(
+          `Reconstrução multiescala conservadora (${resDet.pixelsAlterados} pixels reais, escalas=${resDet.escalasAplicadas.join('+')})`,
+        );
+        sequencia.push('10. Reconstrução multiescala de detalhes baseada em informação verificada');
       } else if (resDet.limitacao) {
         limitacoesInformacao.push(resDet.limitacao);
         avisos.push(resDet.limitacao);
@@ -952,6 +995,12 @@ export async function executarMotorGeometricoNavegador(params: {
     srcCtx.putImageData(dstImage, 0, 0);
     const tempoFinalMs = Number((performance.now() - inicio).toFixed(2));
     const buffersEstimadosKb = Math.round((srcData.byteLength * 3 + mapasPorRegiao.size * w * h * 4) / 1024);
+
+    const jointsIdent = jointsAtivas.filter((j) => j.identificado !== false);
+    const somaConf = editaveis.reduce((acc, m) => acc + (typeof m.confianca === 'number' ? m.confianca : 0.72), 0);
+    const confiancaDet = editaveis.length > 0 ? somaConf / editaveis.length : 0.65;
+    const temOrigemMp = editaveis.some((m) => (m.origem || '').includes('mediapipe'));
+
     const avaliacaoQualidade = avaliarQualidadeWeb(
       srcData,
       dstData,
@@ -961,10 +1010,18 @@ export async function executarMotorGeometricoNavegador(params: {
       mapaProtecao,
       tempoFinalMs,
       buffersEstimadosKb,
+      {
+        confiancaDeteccao: confiancaDet,
+        origemDeteccao: temOrigemMp ? 'mediapipe_e_mascaras_web' : 'mascaras_manuais_e_heuristica_web',
+        campoDx,
+        campoDy,
+        articulacoesAtivas: jointsAtivas.length,
+        articulacoesIdentificadas: jointsIdent.length,
+      },
     );
     funcoesExecutadas.push('avaliarQualidadeWeb');
     sequencia.push('12. Preservação absoluta das regiões bloqueadas e fora da máscara');
-    sequencia.push('14. Avaliação objetiva de qualidade e geração do relatório técnico');
+    sequencia.push('14. Avaliação objetiva de qualidade em 4 dimensões e integridade Jacobiana');
     onProgress(100, '15/15 Processamento concluído');
 
     return {
@@ -1014,6 +1071,9 @@ export async function executarMotorGeometricoNavegador(params: {
         },
         limitacoes_informacao: limitacoesInformacao,
         avaliacao_qualidade: avaliacaoQualidade,
+        pele_multiescala_resumo: peleMultiescalaResumo,
+        cabelo_direcional_resumo: cabeloDirecionalResumo,
+        detalhes_multiescala_resumo: detalhesMultiescalaResumo,
         transformacao_corporal_resumo: {
           fonte_esqueleto: totalOssosReais > 0 ? 'articulacoes_reais' : 'fallback_centro_mascara',
           total_ossos_reais: totalOssosReais,
@@ -1021,8 +1081,31 @@ export async function executarMotorGeometricoNavegador(params: {
           protecao_fundo_ativa: protegerFundo > 0.05,
           proteger_roupas: protegerRoupas,
           pixels_fundo_protegidos: pixelsFundoProtegidos,
-          usou_contorno_pessoa: false,
+          usou_contorno_pessoa: Boolean(visionAnalysis?.contorno_pessoa?.length),
         },
+        mediapipe_resumo: visionAnalysis
+          ? {
+              detectado: visionAnalysis.detectado,
+              metodo_principal: visionAnalysis.metodo_principal,
+              modelos_utilizados: visionAnalysis.modelos_utilizados,
+              pessoas_detectadas_count: visionAnalysis.pessoas_detectadas_count,
+              pose_detectada: visionAnalysis.pose_detectada,
+              confianca_media: visionAnalysis.confianca_media,
+              face_landmarks_count: visionAnalysis.face_landmarks_count,
+              maos_detectadas: visionAnalysis.maos_detectadas,
+              dedos_landmarks_count: visionAnalysis.dedos_landmarks_count,
+              postura_sugerida: visionAnalysis.postura_sugerida,
+              subpostura_detalhada: visionAnalysis.subpostura_detalhada,
+              enquadramento: visionAnalysis.enquadramento,
+              articulacoes_identificadas_count: Object.keys(visionAnalysis.articulacoes_sugeridas || {}).length,
+              articulacoes_nao_identificadas: visionAnalysis.articulacoes_nao_identificadas,
+              regioes_nao_identificadas: visionAnalysis.regioes_nao_identificadas,
+              alimentacao_automatica_motor: true,
+              contorno_pontos_count: visionAnalysis.contorno_pessoa?.length ?? 0,
+              esqueleto_conexoes_count: visionAnalysis.esqueleto_conexoes?.length ?? 0,
+              tempo_ms: visionAnalysis.tempo_ms,
+            }
+          : null,
       },
       relatorioErro: {
         ocorreu_erro: false,

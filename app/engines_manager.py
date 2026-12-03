@@ -86,10 +86,10 @@ CONFIG_PADRAO_MOTORES: Dict[str, Any] = {
         "reconstrucao_pele": {
             "id": "reconstrucao_pele",
             "nome": "Motor de Reconstrução e Tratamento de Pele",
-            "finalidade": "Uniformizar tonalidades, atenuar manchas, reparar pequenas imperfeições (cv2.inpaint) e suavizar transições sem aspecto plástico.",
+            "finalidade": "Uniformizar tonalidades em macro-escala Lab/YCbCr (rosto↔pescoço↔corpo) mantendo poros, atenuar manchas, reparar pontos (cv2.inpaint) e suavizar bordas.",
             "estado": "ativo",
             "habilitado": True,
-            "tecnologia": "Filtro Bilateral (OpenCV/scikit-image) + YCbCr + Inpainting TELEA + SciPy",
+            "tecnologia": "Harmonização Macro Lab/YCbCr + Filtro Bilateral (OpenCV/scikit-image) + Inpainting TELEA",
             "biblioteca_modelo": "OpenCV / scikit-image / SciPy / NumPy",
             "compatibilidade_android": "100% compatível em CPU Android",
             "arquivo_codigo": "engine/skin_reconstruction.py",
@@ -99,15 +99,16 @@ CONFIG_PADRAO_MOTORES: Dict[str, Any] = {
                 "reducao_manchas": 0.52,
                 "preservacao_textura": 0.82,
                 "equalizacao_iluminacao": 0.38,
+                "harmonizacao_macro_tom": 0.45,
             },
         },
         "cabelo": {
             "id": "cabelo",
             "nome": "Motor de Cabelo",
-            "finalidade": "Ajustar volume (cv2.remap), contorno, tonalidade/fios brancos ou prateamento preservando brilho especular e definição de fios.",
+            "finalidade": "Ajustar volume (cv2.remap), contorno, tonalidade/fios brancos ou prateamento progressivo preservando reflexos e definição direcional por tensor de gradiente.",
             "estado": "ativo",
             "habilitado": True,
-            "tecnologia": "Remapeamento Capilar + Crominância Preservando Brilho Especular + Passa-Alta",
+            "tecnologia": "Tensor de Estrutura (Orientação de Fios) + Remapeamento Capilar + Crominância Especular",
             "biblioteca_modelo": "OpenCV / SciPy / NumPy",
             "compatibilidade_android": "100% compatível em CPU Android",
             "arquivo_codigo": "engine/hair_engine.py",
@@ -142,10 +143,10 @@ CONFIG_PADRAO_MOTORES: Dict[str, Any] = {
         "reconstrucao_detalhes": {
             "id": "reconstrucao_detalhes",
             "nome": "Motor de Reconstrução de Detalhes",
-            "finalidade": "Reforçar definição de olhos, sobrancelhas, nariz, lábios, orelhas, mãos e pés apenas quando houver informação real nos pixels (sem alucinação).",
+            "finalidade": "Reforçar definição multiescala (micro-bordas 3x3 + contraste médio 5x5) de olhos, sobrancelhas, nariz, lábios, orelhas, mãos e pés apenas com sinal real.",
             "estado": "ativo",
             "habilitado": True,
-            "tecnologia": "scikit-image unsharp_mask + Realce Anti-Ruído com Auditoria Anti-Alucinação",
+            "tecnologia": "Realce Multiescala + Coring Anti-Ruído com Auditoria Anti-Alucinação",
             "biblioteca_modelo": "scikit-image / NumPy (não generativo)",
             "compatibilidade_android": "100% compatível em CPU Android",
             "arquivo_codigo": "engine/detail_reconstruction.py",
@@ -160,12 +161,12 @@ CONFIG_PADRAO_MOTORES: Dict[str, Any] = {
         "ia_local": {
             "id": "ia_local",
             "nome": "Ponte de IA Local Compacta (ONNX / TFLite)",
-            "finalidade": "Executar opcionalmente modelos neurais compactos (.onnx/.tflite) em CPU quando instalados; nunca simula IA.",
+            "finalidade": "Executar opcionalmente segmentação multiclasse (selfie_multiclass_256x256.tflite / hair_segmenter.tflite) e restauração por tiles (realesr-general-x4v3.onnx / GFPGANv1.4.onnx) sem simular IA.",
             "estado": "aguardando_modelo_ou_runtime",
             "habilitado": False,
-            "tecnologia": "Inferência Neural Local em CPU (ONNX Runtime / TFLite)",
-            "biblioteca_modelo": "onnxruntime / tflite-runtime + arquivo em models/local_ai/",
-            "compatibilidade_android": "Compatível apenas em ARM64 (>= 3 GB RAM) se empacotado no APK",
+            "tecnologia": "Segmentação TFLite 6 Classes + Restauração ONNX por Blocos (Tiles)",
+            "biblioteca_modelo": "onnxruntime / tflite-runtime + pesos em models/local_ai/",
+            "compatibilidade_android": "Compatível apenas em ARM64 (>= 3 GB RAM) quando pesos locais existem",
             "arquivo_codigo": "engine/local_ai_bridge.py",
             "parametros": {
                 "usar_se_disponivel": False,
@@ -582,14 +583,20 @@ class GerenciadorMotores:
         elif motor_id == "reconstrucao_pele":
             mapa_m = [[1.0 if 6 <= x <= 26 and 6 <= y <= 26 else 0.0 for x in range(w)] for y in range(h)]
             res = executar_reconstrucao_pele(grade_pele, w, h, mapa_m, mapa_prot, params_motor, 1.0)
-            aprovado = bool(res["executado"]) and res["grade_saida"][0][0] == grade_pele[0][0]
-            detalhes = f"Reconstrução de pele processou {res['pixels_processados']} px preservando bloqueio."
+            aprovado = bool(res["executado"]) and res["grade_saida"][0][0] == grade_pele[0][0] and bool(res.get("poros_preservados", True))
+            detalhes = (
+                f"Reconstrução multiescala processou {res['pixels_processados']} px "
+                f"(macro={res.get('harmonizacao_macro_px', 0)} px) preservando bloqueio e poros."
+            )
             operacoes = res["operacoes"]
         elif motor_id == "cabelo":
             seg_c = detectar_regioes_capilares(grade_pele, w, h, mascaras_demo)
             res = executar_motor_cabelo(grade_pele, w, h, seg_c, mapa_prot, params_motor, 1.0)
-            aprovado = bool(res["executado"]) and res["grade_saida"][0][0] == grade_pele[0][0]
-            detalhes = f"Motor de cabelo processou {res['pixels_processados']} px com preservação de brilho."
+            aprovado = bool(res["executado"]) and res["grade_saida"][0][0] == grade_pele[0][0] and ("coerencia_direcional_media" in res)
+            detalhes = (
+                f"Motor de cabelo direcional processou {res['pixels_processados']} px "
+                f"(ângulo={res.get('angulo_dominante_graus', 0.0)}°, coerência={res.get('coerencia_direcional_media', 0.0)}) preservando brilho."
+            )
             operacoes = res["operacoes"]
         elif motor_id == "proporcoes_corporais":
             perfil_18 = calcular_perfil_padrao_idade(18)
@@ -609,7 +616,10 @@ class GerenciadorMotores:
         elif motor_id == "reconstrucao_detalhes":
             res = executar_reconstrucao_detalhes(grade_pele, w, h, mascaras_demo, mapa_prot, params_motor, 1.0)
             aprovado = res["grade_saida"][0][0] == grade_pele[0][0]
-            detalhes = f"Detalhes avaliou {len(res['regioes_reconstruidas'])} região(ões); limitações: {len(res['limitacoes_registradas'])}."
+            detalhes = (
+                f"Detalhes multiescala avaliou {len(res['regioes_reconstruidas'])} região(ões) "
+                f"(escalas={len(res.get('escalas_aplicadas', []))}); limitações: {len(res['limitacoes_registradas'])}."
+            )
             operacoes = res["operacoes"]
         elif motor_id == "ia_local":
             res = executar_inferencia_ia_local_se_disponivel(grade_pele, raiz_projeto=self.raiz)

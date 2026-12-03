@@ -102,6 +102,24 @@ export interface AgeProfile {
   motores?: Record<string, Record<string, unknown>>;
 }
 
+export interface QualityDimensionScores {
+  confianca_deteccao: number;
+  qualidade_segmentacao: number;
+  qualidade_transformacao: number;
+  preservacao_identidade: number;
+  origem_deteccao?: string;
+}
+
+export interface MeshIntegrityReport {
+  dobras_jacobiano_negativo: number;
+  jacobiano_minimo: number;
+  integridade_malha_nota: number;
+  continuidade_contornos: number;
+  consistencia_articular: number;
+  vazamento_fora_mascara_px: number;
+  metodo_jacobiano?: string;
+}
+
 export interface QualityEvaluationReport {
   pontuacao_geral: number;
   classificacao: 'alta_qualidade_cpu' | 'boa_com_ressalvas' | 'revisao_recomendada';
@@ -116,6 +134,10 @@ export interface QualityEvaluationReport {
   tempo_ms: number;
   pico_memoria_kb: number;
   observacoes_honestas: string[];
+  pontuacao_dimensoes?: QualityDimensionScores;
+  integridade_malha?: MeshIntegrityReport;
+  alerta_qualidade_baixa?: boolean;
+  motivos_alerta_qualidade?: string[];
 }
 
 export interface CapabilityStateMatrix {
@@ -251,6 +273,21 @@ export interface TechnicalReport {
     pixels_fundo_protegidos?: number;
     usou_contorno_pessoa?: boolean;
     proporcoes_extra_executado?: boolean;
+  } | null;
+  pele_multiescala_resumo?: {
+    harmonizacao_macro_px?: number;
+    poros_preservados?: boolean;
+    pixels_alterados?: number;
+  } | null;
+  cabelo_direcional_resumo?: {
+    coerencia_direcional_media?: number;
+    angulo_dominante_graus?: number;
+    pixels_alterados?: number;
+  } | null;
+  detalhes_multiescala_resumo?: {
+    escalas_aplicadas?: string[];
+    pixels_alterados?: number;
+    motivo?: string;
   } | null;
   matriz_capacidades?: CapabilityStateMatrix;
 }
@@ -489,10 +526,29 @@ export interface EngineStatus {
   tem_original: boolean;
 }
 
+export interface LocalAiModelAuditItem {
+  id: string;
+  nome: string;
+  arquivo_esperado?: string;
+  caminho_esperado?: string;
+  licenca?: string;
+  formato: string;
+  tamanho_estimado_mb: number;
+  ram_estimada_mb: number;
+  viavel_android_cpu: boolean;
+  quantizacao_recomendada?: string;
+  status_real?: string;
+  presente_em_disco?: boolean;
+  tamanho_real_mb?: number;
+  descricao: string;
+}
+
 export interface LocalAiDiagnostic {
   tem_onnxruntime: boolean;
   tem_tflite: boolean;
+  pasta_modelos?: string;
   modelos_encontrados: Array<{ arquivo: string; formato?: string; tamanho_mb: number }>;
+  modelos_avaliados?: LocalAiModelAuditItem[];
   disponivel_para_inferencia: boolean;
   estado: string;
   mensagem: string;

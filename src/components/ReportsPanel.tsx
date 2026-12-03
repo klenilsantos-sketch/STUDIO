@@ -249,16 +249,78 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({
             </div>
 
             {technicalReport.avaliacao_qualidade && (
-              <div className="p-3 rounded-lg bg-emerald-50/60 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-900 space-y-2">
+              <div
+                className={`p-3 rounded-lg border space-y-2.5 ${
+                  technicalReport.avaliacao_qualidade.alerta_qualidade_baixa
+                    ? 'bg-amber-50/70 dark:bg-amber-950/25 border-amber-300 dark:border-amber-800'
+                    : 'bg-emerald-50/60 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-900'
+                }`}
+              >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-semibold text-emerald-900 dark:text-emerald-200">
+                  <span
+                    className={`font-semibold ${
+                      technicalReport.avaliacao_qualidade.alerta_qualidade_baixa
+                        ? 'text-amber-900 dark:text-amber-200'
+                        : 'text-emerald-900 dark:text-emerald-200'
+                    }`}
+                  >
                     Avaliação Objetiva de Qualidade (CPU)
                   </span>
-                  <span className="font-mono font-semibold text-emerald-800 dark:text-emerald-300">
+                  <span
+                    className={`font-mono font-semibold ${
+                      technicalReport.avaliacao_qualidade.alerta_qualidade_baixa
+                        ? 'text-amber-800 dark:text-amber-300'
+                        : 'text-emerald-800 dark:text-emerald-300'
+                    }`}
+                  >
                     {technicalReport.avaliacao_qualidade.pontuacao_geral}/100 ·{' '}
                     {technicalReport.avaliacao_qualidade.classificacao}
                   </span>
                 </div>
+
+                {technicalReport.avaliacao_qualidade.alerta_qualidade_baixa && (
+                  <div className="rounded-md bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 p-2.5 text-[11px] text-red-800 dark:text-red-200 space-y-1">
+                    <div className="font-semibold">Alerta explícito de qualidade baixa — revisão recomendada</div>
+                    {technicalReport.avaliacao_qualidade.motivos_alerta_qualidade &&
+                      technicalReport.avaliacao_qualidade.motivos_alerta_qualidade.length > 0 && (
+                        <ul className="list-disc pl-4 space-y-0.5">
+                          {technicalReport.avaliacao_qualidade.motivos_alerta_qualidade.map((motivo, idx) => (
+                            <li key={idx}>{motivo}</li>
+                          ))}
+                        </ul>
+                      )}
+                  </div>
+                )}
+
+                {technicalReport.avaliacao_qualidade.pontuacao_dimensoes && (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                    <div className="p-2 rounded bg-white/80 dark:bg-slate-900/70 border border-neutral-200/80 dark:border-slate-800">
+                      <div className="text-neutral-500 dark:text-slate-400">Confiança Detecção</div>
+                      <div className="font-mono font-semibold tabular-nums">
+                        {technicalReport.avaliacao_qualidade.pontuacao_dimensoes.confianca_deteccao}/100
+                      </div>
+                    </div>
+                    <div className="p-2 rounded bg-white/80 dark:bg-slate-900/70 border border-neutral-200/80 dark:border-slate-800">
+                      <div className="text-neutral-500 dark:text-slate-400">Qualid. Segmentação</div>
+                      <div className="font-mono font-semibold tabular-nums">
+                        {technicalReport.avaliacao_qualidade.pontuacao_dimensoes.qualidade_segmentacao}/100
+                      </div>
+                    </div>
+                    <div className="p-2 rounded bg-white/80 dark:bg-slate-900/70 border border-neutral-200/80 dark:border-slate-800">
+                      <div className="text-neutral-500 dark:text-slate-400">Qualid. Transformação</div>
+                      <div className="font-mono font-semibold tabular-nums">
+                        {technicalReport.avaliacao_qualidade.pontuacao_dimensoes.qualidade_transformacao}/100
+                      </div>
+                    </div>
+                    <div className="p-2 rounded bg-white/80 dark:bg-slate-900/70 border border-neutral-200/80 dark:border-slate-800">
+                      <div className="text-neutral-500 dark:text-slate-400">Preserv. Identidade</div>
+                      <div className="font-mono font-semibold tabular-nums">
+                        {technicalReport.avaliacao_qualidade.pontuacao_dimensoes.preservacao_identidade}/100
+                      </div>
+                    </div>
+                  </div>
+                )}
+
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 font-mono text-[11px]">
                   <div>
                     Poros/Textura: {technicalReport.avaliacao_qualidade.preservacao_textura_poros}
@@ -281,7 +343,28 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({
                     Bloq. alterados: {technicalReport.avaliacao_qualidade.pixels_bloqueados_alterados} px
                   </div>
                 </div>
-                <ul className="list-disc pl-4 space-y-0.5 text-emerald-800 dark:text-emerald-300">
+
+                {technicalReport.avaliacao_qualidade.integridade_malha && (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 font-mono text-[11px] pt-1.5 border-t border-neutral-200/70 dark:border-slate-800">
+                    <div>
+                      Dobras Jacobiano: {technicalReport.avaliacao_qualidade.integridade_malha.dobras_jacobiano_negativo} (J_min={technicalReport.avaliacao_qualidade.integridade_malha.jacobiano_minimo})
+                    </div>
+                    <div>
+                      Cont. Contornos: {technicalReport.avaliacao_qualidade.integridade_malha.continuidade_contornos}
+                    </div>
+                    <div>
+                      Consist. Articular: {technicalReport.avaliacao_qualidade.integridade_malha.consistencia_articular}
+                    </div>
+                    <div>
+                      Vazamento fora máscara: {technicalReport.avaliacao_qualidade.integridade_malha.vazamento_fora_mascara_px} px
+                    </div>
+                    <div>
+                      Nota Malha: {technicalReport.avaliacao_qualidade.integridade_malha.integridade_malha_nota}/100
+                    </div>
+                  </div>
+                )}
+
+                <ul className="list-disc pl-4 space-y-0.5 text-neutral-700 dark:text-slate-300">
                   {technicalReport.avaliacao_qualidade.observacoes_honestas.map((obs, idx) => (
                     <li key={idx}>{obs}</li>
                   ))}

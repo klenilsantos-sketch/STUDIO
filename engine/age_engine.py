@@ -728,6 +728,7 @@ def generate_age_image(
         avisos_gerais: List[str] = list(resultado_execucao["avisos_restricoes"]) + avisos_ausencia
         redimensionamentos = list(resultado_execucao["redimensionamentos"])
         resumo_corporal_exec: Optional[Dict[str, Any]] = resultado_execucao.get("corporal_articulado_resumo")
+        integridade_malha_exec: Optional[Dict[str, Any]] = resultado_execucao.get("integridade_malha_base")
         otimizacao_cpu_info = dict(resultado_execucao.get("otimizacao_cpu") or {})
         otimizacao_cpu_info["foi_redimensionada_trabalho"] = foi_redimensionada_trabalho
         otimizacao_cpu_info["escala_trabalho"] = escala_trabalho
@@ -744,6 +745,9 @@ def generate_age_image(
         tem_mascara_editavel = any(m.get("ativa", False) and not m.get("bloqueada", False) for m in mascaras_lista)
         avaliacao_qualidade: Optional[Dict[str, Any]] = None
         resumo_facial_exec: Optional[Dict[str, Any]] = None
+        resumo_pele_exec: Optional[Dict[str, Any]] = None
+        resumo_cabelo_exec: Optional[Dict[str, Any]] = None
+        resumo_detalhes_exec: Optional[Dict[str, Any]] = None
 
         if tem_mascara_editavel and intensidade_efetiva > 0.0:
             etapa_atual = "3_4_5_segmentacao_e_mapas"
@@ -801,10 +805,17 @@ def generate_age_image(
                 operacoes_avancadas.extend(res_det.get("operacoes", []))
                 if "engine/detail_reconstruction.py" not in arquivos_executados:
                     arquivos_executados.append("engine/detail_reconstruction.py")
-                funcoes_executadas.append("executar_reconstrucao_detalhes")
+                funcoes_executadas.extend(["executar_reconstrucao_detalhes", "aplicar_realce_multiescala_conservador"])
+                resumo_detalhes_exec = {
+                    "executado": bool(res_det.get("executado")),
+                    "regioes_reconstruidas": res_det.get("regioes_reconstruidas", []),
+                    "escalas_aplicadas": res_det.get("escalas_aplicadas", []),
+                    "limitacoes_count": len(res_det.get("limitacoes_registradas", [])),
+                    "tempo_ms": float(res_det.get("tempo_ms", 0.0)),
+                }
                 if res_det.get("executado"):
                     motores_executados.append("reconstrucao_detalhes")
-                sequencia_processamento.append("Etapa 8: Auditoria e reconstrução conservadora de detalhes")
+                sequencia_processamento.append("Etapa 8: Auditoria anti-alucinação e reconstrução multiescala de detalhes")
 
             # ETAPA 9: Tratamento de pele (cobrindo rosto, pescoço e áreas corporais mascaradas com filtro YCbCr)
             if cfg_motores["reconstrucao_pele"]["habilitado"]:
@@ -843,15 +854,29 @@ def generate_age_image(
                     mapa_pele_alvo = mapa_editavel_geral
 
                 res_pele = executar_reconstrucao_pele(
-                    grade_float, largura, altura, mapa_pele_alvo, mapa_protecao, params_pele, intensidade_efetiva
+                    grade_float,
+                    largura,
+                    altura,
+                    mapa_pele_alvo,
+                    mapa_protecao,
+                    params_pele,
+                    intensidade_efetiva,
+                    mapa_facial=seg_facial.get("mapa_facial") if seg_facial.get("tem_regiao_facial") else None,
                 )
                 grade_float = res_pele["grade_saida"]
                 operacoes_avancadas.extend(res_pele.get("operacoes", []))
                 arquivos_executados.append("engine/skin_reconstruction.py")
-                funcoes_executadas.append("executar_reconstrucao_pele")
+                funcoes_executadas.extend(["executar_reconstrucao_pele", "equalizar_macro_iluminacao_rosto_corpo"])
+                resumo_pele_exec = {
+                    "executado": bool(res_pele.get("executado")),
+                    "pixels_processados": int(res_pele.get("pixels_processados", 0)),
+                    "harmonizacao_macro_px": int(res_pele.get("harmonizacao_macro_px", 0)),
+                    "poros_preservados": bool(res_pele.get("poros_preservados", True)),
+                    "tempo_ms": float(res_pele.get("tempo_ms", 0.0)),
+                }
                 if res_pele.get("executado"):
                     motores_executados.append("reconstrucao_pele")
-                sequencia_processamento.append("Etapa 9: Tratamento de pele facial/corporal preservando poros")
+                sequencia_processamento.append("Etapa 9: Tratamento multiescala de pele (Lab/YCbCr macro + poros)")
 
             # ETAPA 10: Processamento facial bidirecional (Rejuvenescimento ou Envelhecimento em 3 escalas + marcos IDW)
             if cfg_motores["rejuvenescimento_facial"]["habilitado"] and seg_facial.get("tem_regiao_facial"):
@@ -910,10 +935,17 @@ def generate_age_image(
                 grade_float = res_cab["grade_saida"]
                 operacoes_avancadas.extend(res_cab.get("operacoes", []))
                 arquivos_executados.append("engine/hair_engine.py")
-                funcoes_executadas.append("executar_motor_cabelo")
+                funcoes_executadas.extend(["executar_motor_cabelo", "calcular_orientacao_fios_tensor", "realcar_fios_direcional"])
+                resumo_cabelo_exec = {
+                    "executado": bool(res_cab.get("executado")),
+                    "pixels_processados": int(res_cab.get("pixels_processados", 0)),
+                    "coerencia_direcional_media": float(res_cab.get("coerencia_direcional_media", 0.0)),
+                    "angulo_dominante_graus": float(res_cab.get("angulo_dominante_graus", 0.0)),
+                    "tempo_ms": float(res_cab.get("tempo_ms", 0.0)),
+                }
                 if res_cab.get("executado"):
                     motores_executados.append("cabelo")
-                sequencia_processamento.append(f"Etapa 11: Processamento capilar ({direcao_etaria}) preservando brilho natural")
+                sequencia_processamento.append(f"Etapa 11: Processamento capilar direcional ({direcao_etaria}) preservando reflexos")
                 if perfil_cpu_info.get("liberar_buffers_intermediarios", True):
                     buffers_liberados_total += liberar_buffers_cpu(True)["objetos_coletados"]
 
@@ -997,12 +1029,19 @@ def generate_age_image(
                 regioes_ajustadas=[r.get("regiao", "") for r in redimensionamentos],
                 tempo_ms=(time.perf_counter() - inicio_total) * 1000.0,
                 pico_memoria_kb=pico_bytes_parcial / 1024.0,
+                analise_mediapipe=analise_mediapipe,
+                segmentacao_facial=seg_facial,
+                segmentacao_cabelo=seg_cabelo,
+                resumo_corporal=resumo_corporal_exec,
+                resumo_facial=resumo_facial_exec,
+                articulacoes=joints_efetivos,
+                integridade_malha_base=integridade_malha_exec,
             )
             arquivos_executados.append("engine/quality_evaluator.py")
-            funcoes_executadas.append("avaliar_qualidade_transformacao")
+            funcoes_executadas.extend(["avaliar_qualidade_transformacao", "avaliar_integridade_malha_jacobiano"])
 
             imagem_trabalho = converter_grade_float_para_saida(grade_float, foto_trabalho)
-            sequencia_processamento.append("Etapas 13-14: Composição final, proteção estrita e avaliação automática de qualidade")
+            sequencia_processamento.append("Etapas 13-14: Composição final, proteção estrita e avaliação automática em 4 dimensões")
             if perfil_cpu_info.get("liberar_buffers_intermediarios", True):
                 del grade_float, grade_original_ref
                 buffers_liberados_total += liberar_buffers_cpu(True)["objetos_coletados"]
@@ -1029,9 +1068,13 @@ def generate_age_image(
                 regioes_ajustadas=[r.get("regiao", "") for r in redimensionamentos],
                 tempo_ms=(time.perf_counter() - inicio_total) * 1000.0,
                 pico_memoria_kb=pico_bytes_fb / 1024.0,
+                analise_mediapipe=analise_mediapipe,
+                resumo_corporal=resumo_corporal_exec,
+                articulacoes=joints_efetivos,
+                integridade_malha_base=integridade_malha_exec,
             )
             arquivos_executados.append("engine/quality_evaluator.py")
-            funcoes_executadas.append("avaliar_qualidade_transformacao")
+            funcoes_executadas.extend(["avaliar_qualidade_transformacao", "avaliar_integridade_malha_jacobiano"])
 
         # ETAPA 15: Relatório técnico final com memória real medida
         etapa_atual = "15_relatorio_final"
@@ -1081,6 +1124,9 @@ def generate_age_image(
             "avaliacao_qualidade": avaliacao_qualidade,
             "transformacao_facial_resumo": resumo_facial_exec,
             "transformacao_corporal_resumo": resumo_corporal_exec,
+            "pele_multiescala_resumo": resumo_pele_exec,
+            "cabelo_direcional_resumo": resumo_cabelo_exec,
+            "detalhes_multiescala_resumo": resumo_detalhes_exec,
             "matriz_capacidades": MATRIZ_ESTADO_CAPACIDADES,
             "mediapipe_resumo": (
                 {

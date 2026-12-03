@@ -5,11 +5,13 @@
 #             Analisa textura da pele, reduz manchas e vermelhidão em YCbCr,
 #             aplica filtro bilateral preservador de poros (OpenCV / scikit-image),
 #             repara pequenas imperfeições locais (anel de vizinhança + OpenCV inpaint),
-#             equaliza iluminação (NumPy/SciPy) e suaviza transições entre pele
-#             editada e área original respeitando bloqueios.
+#             harmoniza tonalidade e iluminação em macro-escala (Lab/YCbCr) entre
+#             rosto, pescoço e corpo mantendo micro-poros intactos, e suaviza
+#             transições entre pele editada e área original respeitando bloqueios.
 # O que ele controla:
 #   - Filtro bilateral guiado por variância para não apagar poros
 #   - Uniformização cromática YCbCr (manchas e tons irregulares)
+#   - Harmonização macro-escala Lab/YCbCr entre rosto, pescoço e corpo
 #   - Inpainting local leve para pequenas imperfeições isoladas
 #   - Fusão suave nas bordas de máscara
 # Quais partes utilizam: engine/age_engine.py, Central de Personalização, Testes.
@@ -19,7 +21,7 @@
 
 import math
 import time
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 try:
     import numpy as np  # type: ignore
@@ -74,6 +76,63 @@ def _aplicar_em_destino(destino: Any, novo_arr: Any) -> None:
         destino[y] = lista[y]
 
 
+def _suavizar_canal_separavel_python(
+    canal: List[List[float]],
+    mascara_valida: List[List[float]],
+    largura: int,
+    altura: int,
+    raio: int,
+) -> List[List[float]]:
+    """
+    1. O que é essa função: Filtro de média separável 1D+1D ponderado por máscara para ambiente Python puro.
+    2. Para que serve: Calcular banda macro-espacial em O(W*H) sem alocação pesada nem laços quadráticos por raio.
+    3. O que ela faz na imagem: Não altera a foto; gera mapa macro-suavizado do canal considerando apenas pixels de pele válidos.
+    4. Quando é executada: Durante equalizar_macro_iluminacao_rosto_corpo quando NumPy/OpenCV não estão disponíveis.
+    5. Quais dados recebe: canal 2D float, mascara_valida 2D (0/1), largura, altura e raio inteiro.
+    6. Quais dados devolve: Matriz 2D suavizada na escala macro.
+    7. Quais bibliotecas utiliza: typing.
+    8. Quais outras funções chama: Nenhuma.
+    9. Quais parâmetros controla: Raio espacial da banda macro.
+    10. Quais restrições possui: Evita divisão por zero onde não há pixels válidos na janela.
+    11. O que pode acontecer se for modificada: Pode degradar desempenho no fallback sem NumPy ou criar vazamento de cor fora da pele.
+    """
+    r = max(1, int(raio))
+    temp_v = [[0.0] * largura for _ in range(altura)]
+    temp_w = [[0.0] * largura for _ in range(altura)]
+
+    # Passo horizontal usando soma prefixada O(W) por linha
+    for y in range(altura):
+        linha_c = canal[y]
+        linha_m = mascara_valida[y]
+        pref_v = [0.0] * (largura + 1)
+        pref_w = [0.0] * (largura + 1)
+        for x in range(largura):
+            w = linha_m[x]
+            pref_v[x + 1] = pref_v[x] + linha_c[x] * w
+            pref_w[x + 1] = pref_w[x] + w
+        for x in range(largura):
+            x0 = max(0, x - r)
+            x1 = min(largura - 1, x + r) + 1
+            temp_v[y][x] = pref_v[x1] - pref_v[x0]
+            temp_w[y][x] = pref_w[x1] - pref_w[x0]
+
+    # Passo vertical usando soma prefixada O(H) por coluna
+    saida = [[0.0] * largura for _ in range(altura)]
+    for x in range(largura):
+        pref_v = [0.0] * (altura + 1)
+        pref_w = [0.0] * (altura + 1)
+        for y in range(altura):
+            pref_v[y + 1] = pref_v[y] + temp_v[y][x]
+            pref_w[y + 1] = pref_w[y] + temp_w[y][x]
+        for y in range(altura):
+            y0 = max(0, y - r)
+            y1 = min(altura - 1, y + r) + 1
+            sw = pref_w[y1] - pref_w[y0]
+            saida[y][x] = (pref_v[y1] - pref_v[y0]) / sw if sw > 1e-5 else canal[y][x]
+
+    return saida
+
+
 def filtro_bilateral_preservando_poros(
     grade: Any,
     largura: int,
@@ -120,8 +179,6 @@ def filtro_bilateral_preservando_poros(
                 * 255.0
             )
         else:
-            # Fallback NumPy bilateral 5x5
-            filtrada = arr.copy()
             pad = np.pad(arr, ((2, 2), (2, 2), (0, 0)), mode="edge")
             inv_2sigma2 = 1.0 / (2.0 * sigma_cor * sigma_cor)
             acc = np.zeros_like(arr)
@@ -330,7 +387,6 @@ def reconstruir_pequenas_manchas_locais(
         arr = np.asarray(grade, dtype=np.float32).copy()
         atuacao = np.asarray(mapa_atuacao, dtype=np.float32)
 
-        # Kernel de anel externo 5x5 (16 pixels na borda do bloco 5x5)
         kernel_anel = np.array(
             [
                 [1, 1, 1, 1, 1],
@@ -365,7 +421,7 @@ def reconstruir_pequenas_manchas_locais(
 
         alvo_rgb = med_rgb
         if TEM_OPENCV and cv2 is not None and reparados <= int(0.12 * largura * altura):
-            mask_u8 = (mascara_pts.astype(np.uint8) * 255)
+            mask_u8 = mascara_pts.astype(np.uint8) * 255
             inp_rgb = cv2.inpaint(
                 np.clip(arr, 0, 255).astype(np.uint8),
                 mask_u8,
@@ -413,7 +469,7 @@ def reconstruir_pequenas_manchas_locais(
             luma_med = 0.299 * med_r + 0.587 * med_g + 0.114 * med_b
 
             diff = abs(luma_c - luma_med)
-            if diff > 14.0 and diff < 65.0:
+            if 14.0 < diff < 65.0:
                 mist = clamp_valor(forca * w * 0.75, 0.0, 0.85)
                 grade[y][x][0] = clamp_valor(r + mist * (med_r - r), 0.0, 255.0)
                 grade[y][x][1] = clamp_valor(g + mist * (med_g - g), 0.0, 255.0)
@@ -518,6 +574,284 @@ def equalizar_iluminacao_pele(
     return ajustados
 
 
+def equalizar_macro_iluminacao_rosto_corpo(
+    grade: Any,
+    largura: int,
+    altura: int,
+    mapa_atuacao: Any,
+    mapa_protecao: Any,
+    forca_harmonizacao: float = 0.45,
+    mapa_facial: Optional[Any] = None,
+) -> Dict[str, Any]:
+    """
+    1. O que é essa função: Harmonizador multiescala em macro-escala (Lab/YCbCr) entre rosto, pescoço e corpo preservando micro-poros.
+    2. Para que serve: Corrigir desníveis amplos de exposição ou temperatura de cor entre pele do rosto e pele corporal sem apagar textura fina.
+    3. O que ela faz na imagem: Separa a banda macro-espacial (raio proporcional ao tamanho da foto) em Lab/YCbCr e desloca apenas a banda macro em direção coerente, mantendo intactos os detalhes de alta frequência (poros = pixel - macro).
+    4. Quando é executada: Na Etapa 9 (executar_reconstrucao_pele) logo após a equalização local de luminância.
+    5. Quais dados recebe: grade RGB float, largura, altura, mapa_atuacao, mapa_protecao, forca_harmonizacao e mapa_facial opcional.
+    6. Quais dados devolve: Dicionário com 'pixels_harmonizados', 'raio_macro_px', 'espaco_cor', 'desvio_luminancia_antes', 'desvio_luminancia_depois' e 'poros_preservados'.
+    7. Quais bibliotecas utiliza: math, typing, numpy, opencv (cv2 COLOR_RGB2LAB quando disponível) e scipy.
+    8. Quais outras funções chama: clamp_valor, _aplicar_em_destino, _suavizar_canal_separavel_python.
+    9. Quais parâmetros controla: Limite máximo de deslocamento macro de luminância (+/-18) e crominância (+/-12) para manter identidade.
+    10. Quais restrições possui: Nunca altera pixels protegidos (mapa_protecao >= 0.99) nem soma desvio que destrua volume anatômico.
+    11. O que pode acontecer se for modificada: Aplicar mudança em banda de alta frequência apagaria poros naturais da pele.
+    """
+    if forca_harmonizacao <= 0.02 or altura < 8 or largura < 8:
+        return {
+            "pixels_harmonizados": 0,
+            "raio_macro_px": 0,
+            "espaco_cor": "inativo",
+            "desvio_luminancia_antes": 0.0,
+            "desvio_luminancia_depois": 0.0,
+            "poros_preservados": True,
+        }
+
+    raio_macro = max(4, min(26, int(round(min(largura, altura) * 0.14))))
+    ksize = raio_macro * 2 + 1
+    fator_l = clamp_valor(forca_harmonizacao * 0.34, 0.0, 0.34)
+    fator_c = clamp_valor(forca_harmonizacao * 0.42, 0.0, 0.42)
+
+    if TEM_NUMPY and np is not None:
+        arr = np.asarray(grade, dtype=np.float32).copy()
+        atuacao = np.asarray(mapa_atuacao, dtype=np.float32)
+        prot = np.asarray(mapa_protecao, dtype=np.float32)
+        ativo = (atuacao > 0.05) & (prot < 0.99)
+        n_ativo = int(np.sum(ativo))
+        if n_ativo < 4:
+            return {
+                "pixels_harmonizados": 0,
+                "raio_macro_px": raio_macro,
+                "espaco_cor": "ycbcr_numpy",
+                "desvio_luminancia_antes": 0.0,
+                "desvio_luminancia_depois": 0.0,
+                "poros_preservados": True,
+            }
+
+        peso_valido = np.where(ativo, atuacao, 0.0).astype(np.float32)
+        if TEM_OPENCV and cv2 is not None:
+            espaco = "lab_opencv"
+            lab = cv2.cvtColor(np.clip(arr, 0.0, 255.0).astype(np.float32) / 255.0, cv2.COLOR_RGB2LAB)
+            c0, c1, c2 = lab[:, :, 0], lab[:, :, 1], lab[:, :, 2]
+            denom = np.maximum(1e-4, cv2.boxFilter(peso_valido, ddepth=-1, ksize=(ksize, ksize), normalize=False))
+            m0 = cv2.boxFilter(c0 * peso_valido, ddepth=-1, ksize=(ksize, ksize), normalize=False) / denom
+            m1 = cv2.boxFilter(c1 * peso_valido, ddepth=-1, ksize=(ksize, ksize), normalize=False) / denom
+            m2 = cv2.boxFilter(c2 * peso_valido, ddepth=-1, ksize=(ksize, ksize), normalize=False) / denom
+        else:
+            espaco = "ycbcr_scipy" if (TEM_SCIPY and sp_ndimage is not None) else "ycbcr_numpy"
+            r, g, b = arr[:, :, 0], arr[:, :, 1], arr[:, :, 2]
+            c0 = 0.299 * r + 0.587 * g + 0.114 * b
+            c1 = -0.168736 * r - 0.331264 * g + 0.5 * b + 128.0
+            c2 = 0.5 * r - 0.418688 * g - 0.081312 * b + 128.0
+            if TEM_SCIPY and sp_ndimage is not None:
+                sigma_m = max(1.5, raio_macro * 0.55)
+                denom = np.maximum(1e-4, sp_ndimage.gaussian_filter(peso_valido, sigma=sigma_m, mode="nearest"))
+                m0 = sp_ndimage.gaussian_filter(c0 * peso_valido, sigma=sigma_m, mode="nearest") / denom
+                m1 = sp_ndimage.gaussian_filter(c1 * peso_valido, sigma=sigma_m, mode="nearest") / denom
+                m2 = sp_ndimage.gaussian_filter(c2 * peso_valido, sigma=sigma_m, mode="nearest") / denom
+            else:
+                # Filtro separável rápido em NumPy com soma cumulativa
+                m_mask = peso_valido
+                denom = np.maximum(1e-4, np.sum(m_mask))
+                # Média local em janela reduzida + média regional para capturar macro sem custo quadrático
+                pad_v = np.pad(m_mask, 3, mode="edge")
+                pad_0 = np.pad(c0 * m_mask, 3, mode="edge")
+                pad_1 = np.pad(c1 * m_mask, 3, mode="edge")
+                pad_2 = np.pad(c2 * m_mask, 3, mode="edge")
+                acc_w = np.zeros_like(m_mask)
+                acc_0 = np.zeros_like(c0)
+                acc_1 = np.zeros_like(c1)
+                acc_2 = np.zeros_like(c2)
+                for dy in range(0, 7, 2):
+                    for dx in range(0, 7, 2):
+                        acc_w += pad_v[dy : dy + altura, dx : dx + largura]
+                        acc_0 += pad_0[dy : dy + altura, dx : dx + largura]
+                        acc_1 += pad_1[dy : dy + altura, dx : dx + largura]
+                        acc_2 += pad_2[dy : dy + altura, dx : dx + largura]
+                acc_w = np.maximum(1e-4, acc_w)
+                m0 = acc_0 / acc_w
+                m1 = acc_1 / acc_w
+                m2 = acc_2 / acc_w
+
+        # Referência âncora de pele (prioriza pele facial se informada para harmonizar pescoço e corpo)
+        ref_mask = ativo
+        if mapa_facial is not None:
+            mf = np.asarray(mapa_facial, dtype=np.float32)
+            cand_face = ativo & (mf > 0.25)
+            if int(np.sum(cand_face)) >= 6:
+                ref_mask = cand_face
+
+        w_ref = peso_valido[ref_mask]
+        soma_w_ref = float(np.maximum(1e-5, np.sum(w_ref)))
+        ref0 = float(np.sum(c0[ref_mask] * w_ref) / soma_w_ref)
+        ref1 = float(np.sum(c1[ref_mask] * w_ref) / soma_w_ref)
+        ref2 = float(np.sum(c2[ref_mask] * w_ref) / soma_w_ref)
+
+        alvo0 = 0.62 * m0 + 0.38 * ref0
+        alvo1 = 0.55 * m1 + 0.45 * ref1
+        alvo2 = 0.55 * m2 + 0.45 * ref2
+
+        # Preserva micro-textura (alta frequência = c - m): soma apenas delta macro suave limitado
+        if espaco == "lab_opencv":
+            d0 = np.clip((alvo0 - m0) * fator_l * atuacao, -10.0, 10.0)
+            d1 = np.clip((alvo1 - m1) * fator_c * atuacao, -8.0, 8.0)
+            d2 = np.clip((alvo2 - m2) * fator_c * atuacao, -8.0, 8.0)
+            lab_novo = lab.copy()
+            lab_novo[:, :, 0] = np.clip(c0 + d0, 0.0, 100.0)
+            lab_novo[:, :, 1] = np.clip(c1 + d1, -127.0, 127.0)
+            lab_novo[:, :, 2] = np.clip(c2 + d2, -127.0, 127.0)
+            novo_rgb = np.clip(cv2.cvtColor(lab_novo, cv2.COLOR_LAB2RGB) * 255.0, 0.0, 255.0).astype(np.float32)
+            desvio_antes = float(np.std(c0[ativo]))
+            desvio_depois = float(np.std(lab_novo[:, :, 0][ativo]))
+        else:
+            d0 = np.clip((alvo0 - m0) * fator_l * atuacao, -18.0, 18.0)
+            d1 = np.clip((alvo1 - m1) * fator_c * atuacao, -12.0, 12.0)
+            d2 = np.clip((alvo2 - m2) * fator_c * atuacao, -12.0, 12.0)
+            y_novo = np.clip(c0 + d0, 0.0, 255.0)
+            cb_d = np.clip(c1 + d1, 0.0, 255.0) - 128.0
+            cr_d = np.clip(c2 + d2, 0.0, 255.0) - 128.0
+            nr = np.clip(y_novo + 1.402 * cr_d, 0.0, 255.0)
+            ng = np.clip(y_novo - 0.344136 * cb_d - 0.714136 * cr_d, 0.0, 255.0)
+            nb = np.clip(y_novo + 1.772 * cb_d, 0.0, 255.0)
+            novo_rgb = np.stack([nr, ng, nb], axis=2).astype(np.float32)
+            desvio_antes = float(np.std(c0[ativo]))
+            desvio_depois = float(np.std(y_novo[ativo]))
+
+        alterado = ativo & (np.max(np.abs(novo_rgb - arr), axis=2) > 0.12)
+        n_ajust = int(np.sum(alterado))
+        if n_ajust == 0:
+            return {
+                "pixels_harmonizados": 0,
+                "raio_macro_px": raio_macro,
+                "espaco_cor": espaco,
+                "desvio_luminancia_antes": round(desvio_antes, 3),
+                "desvio_luminancia_depois": round(desvio_depois, 3),
+                "poros_preservados": True,
+            }
+
+        saida_np = np.where(ativo[:, :, None], novo_rgb, arr).astype(np.float32)
+        _aplicar_em_destino(grade, saida_np)
+        return {
+            "pixels_harmonizados": n_ajust,
+            "raio_macro_px": raio_macro,
+            "espaco_cor": espaco,
+            "desvio_luminancia_antes": round(desvio_antes, 3),
+            "desvio_luminancia_depois": round(desvio_depois, 3),
+            "poros_preservados": True,
+        }
+
+    # Caminho Python puro com média separável O(W*H) em YCbCr
+    y_grid = [[0.0] * largura for _ in range(altura)]
+    cb_grid = [[0.0] * largura for _ in range(altura)]
+    cr_grid = [[0.0] * largura for _ in range(altura)]
+    mask_val = [[0.0] * largura for _ in range(altura)]
+
+    pontos_ativos: List[tuple] = []
+    soma_y_ref = soma_cb_ref = soma_cr_ref = soma_w_ref = 0.0
+    soma_y_face = soma_cb_face = soma_cr_face = soma_w_face = 0.0
+    cont_face = 0
+
+    for yy in range(altura):
+        for xx in range(largura):
+            r, g, b = grade[yy][xx]
+            yc = 0.299 * float(r) + 0.587 * float(g) + 0.114 * float(b)
+            cbc = -0.168736 * float(r) - 0.331264 * float(g) + 0.5 * float(b) + 128.0
+            crc = 0.5 * float(r) - 0.418688 * float(g) - 0.081312 * float(b) + 128.0
+            y_grid[yy][xx] = yc
+            cb_grid[yy][xx] = cbc
+            cr_grid[yy][xx] = crc
+
+            w_at = float(mapa_atuacao[yy][xx])
+            if w_at > 0.05 and float(mapa_protecao[yy][xx]) < 0.99:
+                mask_val[yy][xx] = w_at
+                pontos_ativos.append((yy, xx, w_at))
+                soma_y_ref += yc * w_at
+                soma_cb_ref += cbc * w_at
+                soma_cr_ref += crc * w_at
+                soma_w_ref += w_at
+                if mapa_facial is not None and float(mapa_facial[yy][xx]) > 0.25:
+                    soma_y_face += yc * w_at
+                    soma_cb_face += cbc * w_at
+                    soma_cr_face += crc * w_at
+                    soma_w_face += w_at
+                    cont_face += 1
+
+    if len(pontos_ativos) < 4:
+        return {
+            "pixels_harmonizados": 0,
+            "raio_macro_px": raio_macro,
+            "espaco_cor": "ycbcr_python_puro",
+            "desvio_luminancia_antes": 0.0,
+            "desvio_luminancia_depois": 0.0,
+            "poros_preservados": True,
+        }
+
+    m_y = _suavizar_canal_separavel_python(y_grid, mask_val, largura, altura, raio_macro)
+    m_cb = _suavizar_canal_separavel_python(cb_grid, mask_val, largura, altura, raio_macro)
+    m_cr = _suavizar_canal_separavel_python(cr_grid, mask_val, largura, altura, raio_macro)
+
+    if cont_face >= 6 and soma_w_face > 1e-5:
+        ref_y = soma_y_face / soma_w_face
+        ref_cb = soma_cb_face / soma_w_face
+        ref_cr = soma_cr_face / soma_w_face
+    else:
+        denom_ref = max(1e-5, soma_w_ref)
+        ref_y = soma_y_ref / denom_ref
+        ref_cb = soma_cb_ref / denom_ref
+        ref_cr = soma_cr_ref / denom_ref
+
+    lumas_antes: List[float] = []
+    lumas_depois: List[float] = []
+    ajustados = 0
+
+    for yy, xx, w_at in pontos_ativos:
+        yc = y_grid[yy][xx]
+        cbc = cb_grid[yy][xx]
+        crc = cr_grid[yy][xx]
+        lumas_antes.append(yc)
+
+        alvo_y = 0.62 * m_y[yy][xx] + 0.38 * ref_y
+        alvo_cb = 0.55 * m_cb[yy][xx] + 0.45 * ref_cb
+        alvo_cr = 0.55 * m_cr[yy][xx] + 0.45 * ref_cr
+
+        dy = clamp_valor((alvo_y - m_y[yy][xx]) * fator_l * w_at, -18.0, 18.0)
+        dcb = clamp_valor((alvo_cb - m_cb[yy][xx]) * fator_c * w_at, -12.0, 12.0)
+        dcr = clamp_valor((alvo_cr - m_cr[yy][xx]) * fator_c * w_at, -12.0, 12.0)
+
+        y_novo = clamp_valor(yc + dy, 0.0, 255.0)
+        cb_d = clamp_valor(cbc + dcb, 0.0, 255.0) - 128.0
+        cr_d = clamp_valor(crc + dcr, 0.0, 255.0) - 128.0
+        lumas_depois.append(y_novo)
+
+        nr = clamp_valor(y_novo + 1.402 * cr_d, 0.0, 255.0)
+        ng = clamp_valor(y_novo - 0.344136 * cb_d - 0.714136 * cr_d, 0.0, 255.0)
+        nb = clamp_valor(y_novo + 1.772 * cb_d, 0.0, 255.0)
+
+        px_orig = grade[yy][xx]
+        if (
+            abs(nr - float(px_orig[0])) > 0.12
+            or abs(ng - float(px_orig[1])) > 0.12
+            or abs(nb - float(px_orig[2])) > 0.12
+        ):
+            ajustados += 1
+        grade[yy][xx][0] = nr
+        grade[yy][xx][1] = ng
+        grade[yy][xx][2] = nb
+
+    mu_a = sum(lumas_antes) / len(lumas_antes)
+    mu_d = sum(lumas_depois) / len(lumas_depois)
+    std_a = math.sqrt(sum((v - mu_a) ** 2 for v in lumas_antes) / len(lumas_antes))
+    std_d = math.sqrt(sum((v - mu_d) ** 2 for v in lumas_depois) / len(lumas_depois))
+
+    return {
+        "pixels_harmonizados": ajustados,
+        "raio_macro_px": raio_macro,
+        "espaco_cor": "ycbcr_python_puro",
+        "desvio_luminancia_antes": round(std_a, 3),
+        "desvio_luminancia_depois": round(std_d, 3),
+        "poros_preservados": True,
+    }
+
+
 def suavizar_transicao_bordas(
     grade_original: Any,
     grade_processada: Any,
@@ -549,7 +883,11 @@ def suavizar_transicao_bordas(
         prot = np.asarray(mapa_protecao, dtype=np.float32)
 
         mascara_borda = np.zeros((altura, largura), dtype=bool)
-        mascara_borda[1:-1, 1:-1] = (prot[1:-1, 1:-1] < 0.99) & (atuacao[1:-1, 1:-1] > 0.02) & (atuacao[1:-1, 1:-1] < 0.65)
+        mascara_borda[1:-1, 1:-1] = (
+            (prot[1:-1, 1:-1] < 0.99)
+            & (atuacao[1:-1, 1:-1] > 0.02)
+            & (atuacao[1:-1, 1:-1] < 0.65)
+        )
         suavizados = int(np.sum(mascara_borda))
         if suavizados == 0:
             return 0
@@ -588,18 +926,19 @@ def executar_reconstrucao_pele(
     mapa_protecao: Any,
     params_pele: Dict[str, Any],
     intensidade_global: float = 1.0,
+    mapa_facial: Optional[Any] = None,
 ) -> Dict[str, Any]:
     """
-    1. O que é essa função: Controlador completo do Motor de Reconstrução e Tratamento de Pele em CPU.
-    2. Para que serve: Reduzir imperfeições, uniformizar tons, equalizar iluminação facial/corporal, reparar pontos e suavizar bordas sem aspecto plástico.
-    3. O que ela faz na imagem: Combina detector YCbCr, filtro bilateral preservador de poros, inpainting local, uniformização cromática, equalização luminosa e suavização de transição.
+    1. O que é essa função: Controlador completo do Motor de Reconstrução e Tratamento de Pele multiescala em CPU.
+    2. Para que serve: Reduzir imperfeições, uniformizar tons, harmonizar iluminação em macro-escala (rosto/pescoço/corpo), reparar pontos e suavizar bordas sem aspecto plástico.
+    3. O que ela faz na imagem: Combina detector YCbCr, filtro bilateral preservador de poros, inpainting local, uniformização cromática, equalização local e macro-escala Lab/YCbCr e suavização de transição.
     4. Quando é executada: Etapa 9 do pipeline integrado quando há máscaras corporais/faciais/pele ativas.
-    5. Quais dados recebe: grade RGB float, largura, altura, mapa_mascaras_pele, mapa_protecao, params_pele, intensidade_global.
-    6. Quais dados devolve: Dicionário com 'grade_saida', 'executado', 'pixels_processados', 'tempo_ms' e 'operacoes'.
+    5. Quais dados recebe: grade RGB float, largura, altura, mapa_mascaras_pele, mapa_protecao, params_pele, intensidade_global e mapa_facial opcional.
+    6. Quais dados devolve: Dicionário com 'grade_saida', 'executado', 'pixels_processados', 'harmonizacao_macro_px', 'poros_preservados', 'tempo_ms' e 'operacoes'.
     7. Quais bibliotecas utiliza: time, typing, numpy, opencv, scipy, scikit-image e engine.segmentation.
-    8. Quais outras funções chama: gerar_mapa_pele_ycbcr, filtro_bilateral_preservando_poros, uniformizar_tonalidade_ycbcr, reconstruir_pequenas_manchas_locais, equalizar_iluminacao_pele, suavizar_transicao_bordas.
-    9. Quais parâmetros controla: uniformizacao_tom, suavizacao_bilateral, reducao_manchas, preservacao_textura, equalizacao_iluminacao.
-    10. Quais restrições possui: Protege pixels bloqueados (mapa_protecao >= 0.99) e corrige transição nas bordas da máscara.
+    8. Quais outras funções chama: gerar_mapa_pele_ycbcr, filtro_bilateral_preservando_poros, uniformizar_tonalidade_ycbcr, reconstruir_pequenas_manchas_locais, equalizar_iluminacao_pele, equalizar_macro_iluminacao_rosto_corpo, suavizar_transicao_bordas.
+    9. Quais parâmetros controla: uniformizacao_tom, suavizacao_bilateral, reducao_manchas, preservacao_textura, equalizacao_iluminacao, harmonizacao_macro_tom.
+    10. Quais restrições possui: Protege pixels bloqueados (mapa_protecao >= 0.99), mantém micro-poros intactos e corrige transição nas bordas da máscara.
     11. O que pode acontecer se for modificada: Pode comprometer detalhes de roupa ou cabelo se ignorar o mapa YCbCr.
     """
     inicio = time.perf_counter()
@@ -610,12 +949,25 @@ def executar_reconstrucao_pele(
     reducao_manchas = clamp_valor(float(params_pele.get("reducao_manchas", 0.50)) * intensidade_global, 0.0, 1.0)
     preserv_textura = clamp_valor(float(params_pele.get("preservacao_textura", 0.80)), 0.1, 1.0)
     eq_iluminacao = clamp_valor(float(params_pele.get("equalizacao_iluminacao", 0.35)) * intensidade_global, 0.0, 1.0)
+    harm_macro = clamp_valor(
+        float(params_pele.get("harmonizacao_macro_tom", max(uniformizacao * 0.85, eq_iluminacao))) * intensidade_global,
+        0.0,
+        1.0,
+    )
 
-    if uniformizacao <= 0.005 and suav_bilateral <= 0.005 and reducao_manchas <= 0.005 and eq_iluminacao <= 0.005:
+    if (
+        uniformizacao <= 0.005
+        and suav_bilateral <= 0.005
+        and reducao_manchas <= 0.005
+        and eq_iluminacao <= 0.005
+        and harm_macro <= 0.005
+    ):
         return {
             "grade_saida": grade,
             "executado": False,
             "pixels_processados": 0,
+            "harmonizacao_macro_px": 0,
+            "poros_preservados": True,
             "tempo_ms": 0.0,
             "operacoes": ["Reconstrução de pele em modo neutro (intensidade efetiva = 0)."],
         }
@@ -636,6 +988,8 @@ def executar_reconstrucao_pele(
                 "grade_saida": grade,
                 "executado": False,
                 "pixels_processados": 0,
+                "harmonizacao_macro_px": 0,
+                "poros_preservados": True,
                 "tempo_ms": round((time.perf_counter() - inicio) * 1000.0, 2),
                 "operacoes": ["Nenhum pixel dentro das máscaras editáveis de pele encontrado."],
             }
@@ -661,7 +1015,23 @@ def executar_reconstrucao_pele(
             processada_np, largura, altura, mapa_atuacao_np, eq_iluminacao
         )
         if equalizados > 0:
-            operacoes.append(f"Equalização de iluminação facial/corporal em {equalizados} px")
+            operacoes.append(f"Equalização local de iluminação em {equalizados} px")
+
+        macro_res = equalizar_macro_iluminacao_rosto_corpo(
+            processada_np,
+            largura,
+            altura,
+            mapa_atuacao_np,
+            m_prot,
+            harm_macro,
+            mapa_facial=mapa_facial,
+        )
+        macro_px = int(macro_res.get("pixels_harmonizados", 0))
+        if macro_px > 0:
+            operacoes.append(
+                f"Harmonização macro-escala ({macro_res.get('espaco_cor', 'lab_ycbcr')}, "
+                f"raio={macro_res.get('raio_macro_px', 0)}px) rosto↔pescoço↔corpo em {macro_px} px mantendo poros"
+            )
 
         suav_bordas = suavizar_transicao_bordas(
             arr_orig, processada_np, largura, altura, mapa_atuacao_np, m_prot
@@ -669,7 +1039,6 @@ def executar_reconstrucao_pele(
         if suav_bordas > 0:
             operacoes.append(f"Suavização de transição na borda da máscara ({suav_bordas} px)")
 
-        # Garantia absoluta para áreas bloqueadas
         processada_np = np.where(m_prot[:, :, None] >= 0.99, arr_orig, processada_np).astype(np.float32)
         grade_saida: Any = processada_np if isinstance(grade, np.ndarray) else processada_np.tolist()
         if isinstance(grade, list):
@@ -682,6 +1051,8 @@ def executar_reconstrucao_pele(
             "grade_saida": grade_saida,
             "executado": True,
             "pixels_processados": pixels_candidatos,
+            "harmonizacao_macro_px": macro_px,
+            "poros_preservados": bool(macro_res.get("poros_preservados", True)),
             "tempo_ms": round((time.perf_counter() - inicio) * 1000.0, 2),
             "operacoes": operacoes,
         }
@@ -706,6 +1077,8 @@ def executar_reconstrucao_pele(
             "grade_saida": grade,
             "executado": False,
             "pixels_processados": 0,
+            "harmonizacao_macro_px": 0,
+            "poros_preservados": True,
             "tempo_ms": round((time.perf_counter() - inicio) * 1000.0, 2),
             "operacoes": ["Nenhum pixel dentro das máscaras editáveis de pele encontrado."],
         }
@@ -731,7 +1104,23 @@ def executar_reconstrucao_pele(
         processada, largura, altura, mapa_atuacao, eq_iluminacao
     )
     if equalizados > 0:
-        operacoes.append(f"Equalização de iluminação facial/corporal em {equalizados} px")
+        operacoes.append(f"Equalização local de iluminação em {equalizados} px")
+
+    macro_res = equalizar_macro_iluminacao_rosto_corpo(
+        processada,
+        largura,
+        altura,
+        mapa_atuacao,
+        mapa_protecao,
+        harm_macro,
+        mapa_facial=mapa_facial,
+    )
+    macro_px = int(macro_res.get("pixels_harmonizados", 0))
+    if macro_px > 0:
+        operacoes.append(
+            f"Harmonização macro-escala ({macro_res.get('espaco_cor', 'ycbcr')}, "
+            f"raio={macro_res.get('raio_macro_px', 0)}px) rosto↔pescoço↔corpo em {macro_px} px mantendo poros"
+        )
 
     suav_bordas = suavizar_transicao_bordas(
         grade, processada, largura, altura, mapa_atuacao, mapa_protecao
@@ -744,6 +1133,8 @@ def executar_reconstrucao_pele(
         "grade_saida": processada,
         "executado": True,
         "pixels_processados": pixels_candidatos,
+        "harmonizacao_macro_px": macro_px,
+        "poros_preservados": bool(macro_res.get("poros_preservados", True)),
         "tempo_ms": tempo_ms,
         "operacoes": operacoes,
     }

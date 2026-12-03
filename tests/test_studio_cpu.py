@@ -1693,6 +1693,373 @@ class TestStudioAndroidCpu(unittest.TestCase):
             self.assertTrue(det["implementada"])
             self.assertTrue(det["codigo_funcao"].strip())
 
+    def test_34_etapa4_pele_multiescala_cabelo_tensor_detalhes_e_ia_local(self) -> None:
+        from engine.detail_reconstruction import (
+            aplicar_realce_multiescala_conservador,
+            executar_reconstrucao_detalhes,
+        )
+        from engine.hair_engine import (
+            calcular_orientacao_fios_tensor,
+            executar_motor_cabelo,
+            realcar_fios_direcional,
+        )
+        from engine.local_ai_bridge import (
+            MODELOS_IA_LOCAL_AVALIADOS,
+            executar_restauracao_onnx_por_blocos,
+            executar_segmentacao_multiclasse_tflite,
+            inspecionar_capacidade_ia_local,
+        )
+        from engine.skin_reconstruction import (
+            equalizar_macro_iluminacao_rosto_corpo,
+            executar_reconstrucao_pele,
+        )
+
+        w, h = 40, 40
+        # 1. Pele multiescala: rosto (metade superior) mais claro que corpo (metade inferior), com micro-poros e bloqueio
+        grade_pele = [[[0.0, 0.0, 0.0] for _ in range(w)] for _ in range(h)]
+        mapa_atuacao = [[0.0 for _ in range(w)] for _ in range(h)]
+        mapa_facial = [[0.0 for _ in range(w)] for _ in range(h)]
+        mapa_prot = [[1.0 if (y < 4 and x < 4) else 0.0 for x in range(w)] for y in range(h)]
+
+        for y in range(h):
+            for x in range(w):
+                poro = 4.0 if ((x + y) % 2 == 0) else -4.0
+                if y < 20:
+                    grade_pele[y][x] = [212.0 + poro, 168.0 + poro * 0.8, 138.0 + poro * 0.6]
+                    if 4 <= y <= 18 and 8 <= x <= 32:
+                        mapa_atuacao[y][x] = 1.0
+                        mapa_facial[y][x] = 1.0
+                else:
+                    grade_pele[y][x] = [174.0 + poro, 130.0 + poro * 0.8, 102.0 + poro * 0.6]
+                    if 22 <= y <= 35 and 8 <= x <= 32:
+                        mapa_atuacao[y][x] = 1.0
+
+        grade_macro = [[[c for c in px] for px in row] for row in grade_pele]
+        res_macro = equalizar_macro_iluminacao_rosto_corpo(
+            grade=grade_macro,
+            largura=w,
+            altura=h,
+            mapa_atuacao=mapa_atuacao,
+            mapa_protecao=mapa_prot,
+            forca_harmonizacao=0.65,
+            mapa_facial=mapa_facial,
+        )
+        self.assertGreater(res_macro["pixels_harmonizados"], 0)
+        self.assertTrue(res_macro["poros_preservados"])
+        self.assertEqual(grade_macro[1][1], grade_pele[1][1])  # Bloqueio 100% intacto
+
+        # Delta macro rosto<->corpo deve diminuir enquanto micro-variação de poros permanece positiva
+        rosto_orig = sum(grade_pele[y][x][0] for y in range(8, 15) for x in range(12, 28)) / (7 * 16)
+        corpo_orig = sum(grade_pele[y][x][0] for y in range(25, 32) for x in range(12, 28)) / (7 * 16)
+        rosto_out = sum(grade_macro[y][x][0] for y in range(8, 15) for x in range(12, 28)) / (7 * 16)
+        corpo_out = sum(grade_macro[y][x][0] for y in range(25, 32) for x in range(12, 28)) / (7 * 16)
+        self.assertLess(abs(rosto_out - corpo_out), abs(rosto_orig - corpo_orig))
+
+        res_pele = executar_reconstrucao_pele(
+            grade=grade_pele,
+            largura=w,
+            altura=h,
+            mapa_mascaras_pele=mapa_atuacao,
+            mapa_protecao=mapa_prot,
+            params_pele={"uniformizacao_tom": 0.55, "suavizacao_bilateral": 0.4, "preservacao_textura": 0.85, "harmonizacao_macro_tom": 0.5},
+            intensidade_global=1.0,
+            mapa_facial=mapa_facial,
+        )
+        self.assertTrue(res_pele["executado"])
+        self.assertTrue(res_pele["poros_preservados"])
+        self.assertGreater(res_pele["harmonizacao_macro_px"], 0)
+        self.assertEqual(res_pele["grade_saida"][1][1], grade_pele[1][1])
+
+        # 2. Cabelo direcional via tensor de estrutura + proteção especular + bidirecionalidade
+        grade_cab = [[[62.0, 44.0, 32.0] for _ in range(w)] for _ in range(h)]
+        seg_cab = [[0.0 for _ in range(w)] for _ in range(h)]
+        mapa_brilho = [[0.0 for _ in range(w)] for _ in range(h)]
+        for y in range(h):
+            for x in range(w):
+                if 6 <= y <= 34 and 6 <= x <= 34:
+                    seg_cab[y][x] = 1.0
+                    if (x - y) % 4 == 0:
+                        grade_cab[y][x] = [145.0, 128.0, 112.0]  # Fios inclinados a 45° / grisalhos claros
+        # Reflexo especular intenso no centro e pixel bloqueado em (1, 1)
+        grade_cab[20][20] = [248.0, 246.0, 244.0]
+        mapa_brilho[20][20] = 1.0
+        grade_cab[1][1] = [90.0, 60.0, 40.0]
+
+        seg_cab_dict = {
+            "tem_cabelo": True,
+            "mapa_cabelo": seg_cab,
+            "mapa_brilho_especular": mapa_brilho,
+            "mapa_energia_fios": [[1.0 for _ in range(w)] for _ in range(h)],
+        }
+        tensor_res = calcular_orientacao_fios_tensor(grade_cab, w, h, segmentacao_cabelo=seg_cab_dict)
+        self.assertGreater(tensor_res["coerencia_media"], 0.1)
+        self.assertIn("angulo_dominante_graus", tensor_res)
+
+        dir_grade = realcar_fios_direcional(
+            grade=[[[c for c in px] for px in row] for row in grade_cab],
+            largura=w,
+            altura=h,
+            mapa_cabelo=seg_cab,
+            mapa_brilho=mapa_brilho,
+            mapa_protecao=mapa_prot,
+            tensor_fios=tensor_res,
+            definicao_fios=0.65,
+            correcao_contorno=0.35,
+        )
+        self.assertEqual(dir_grade[1][1], grade_cab[1][1])
+
+        cab_juv = executar_motor_cabelo(
+            grade=grade_cab,
+            largura=w,
+            altura=h,
+            segmentacao_cabelo=seg_cab_dict,
+            mapa_protecao=mapa_prot,
+            params_cabelo={"direcao_etaria": "rejuvenescimento", "intensidade_cor": 0.4, "reducao_fios_brancos": 0.75, "definicao_fios": 0.55},
+        )
+        self.assertTrue(cab_juv["executado"])
+        self.assertGreater(cab_juv["coerencia_direcional_media"], 0.1)
+        self.assertGreaterEqual(cab_juv["grade_saida"][20][20][0], 215.0)  # Brilho especular protegido
+        self.assertEqual(cab_juv["grade_saida"][1][1], grade_cab[1][1])
+
+        cab_env = executar_motor_cabelo(
+            grade=grade_cab,
+            largura=w,
+            altura=h,
+            segmentacao_cabelo=seg_cab_dict,
+            mapa_protecao=mapa_prot,
+            params_cabelo={"direcao_etaria": "envelhecimento", "prateamento_progressivo": 0.65, "definicao_fios": 0.45},
+        )
+        self.assertTrue(cab_env["executado"])
+        luma_cab_antes = sum(0.299 * grade_cab[y][x][0] + 0.587 * grade_cab[y][x][1] + 0.114 * grade_cab[y][x][2] for y in range(10, 30) for x in range(10, 30)) / 400.0
+        luma_cab_depois = sum(0.299 * cab_env["grade_saida"][y][x][0] + 0.587 * cab_env["grade_saida"][y][x][1] + 0.114 * cab_env["grade_saida"][y][x][2] for y in range(10, 30) for x in range(10, 30)) / 400.0
+        sat_antes = sum(max(grade_cab[y][x]) - min(grade_cab[y][x]) for y in range(10, 30) for x in range(10, 30)) / 400.0
+        sat_depois = sum(max(cab_env["grade_saida"][y][x]) - min(cab_env["grade_saida"][y][x]) for y in range(10, 30) for x in range(10, 30)) / 400.0
+        self.assertGreater(luma_cab_depois, luma_cab_antes)
+        self.assertLess(sat_depois, sat_antes)
+
+        # 3. Detalhes multiescala conservadores: realça área com textura real e recusa patch plano
+        grade_tex = [[[120.0, 120.0, 120.0] for _ in range(w)] for _ in range(h)]
+        for y in range(10, 30):
+            for x in range(10, 30):
+                if (x + y) % 3 == 0:
+                    grade_tex[y][x] = [178.0, 172.0, 168.0]
+        grade_tex_copia = [[[c for c in px] for px in row] for row in grade_tex]
+        px_det = aplicar_realce_multiescala_conservador(
+            grade=grade_tex_copia,
+            largura=w,
+            altura=h,
+            x0=6,
+            y0=6,
+            x1=34,
+            y1=34,
+            mapa_m=seg_cab,
+            mapa_protecao=mapa_prot,
+            nitidez=0.6,
+            contraste_local=0.5,
+            suav_transicoes=0.4,
+        )
+        self.assertGreater(px_det, 0)
+        self.assertEqual(grade_tex_copia[1][1], grade_tex[1][1])
+
+        res_det_real = executar_reconstrucao_detalhes(
+            grade=grade_tex,
+            largura=w,
+            altura=h,
+            mascaras=[{"id_regiao": "regiao_olhos", "ativa": True, "bloqueada": False, "centro_x": 0.5, "centro_y": 0.5, "raio_x": 0.25, "raio_y": 0.25, "tracos": []}],
+            mapa_protecao=mapa_prot,
+            params_detalhes={"nitidez_olhos_labios": 0.55, "contraste_microdetalhes": 0.45, "lado_minimo_px": 6, "contraste_minimo_std": 3.5},
+        )
+        self.assertTrue(res_det_real["executado"])
+        self.assertEqual(len(res_det_real["escalas_aplicadas"]), 2)
+        self.assertEqual(res_det_real["grade_saida"][1][1], grade_tex[1][1])
+
+        grade_plana = [[[120.0, 120.0, 120.0] for _ in range(w)] for _ in range(h)]
+        res_det_recusa = executar_reconstrucao_detalhes(
+            grade=grade_plana,
+            largura=w,
+            altura=h,
+            mascaras=[{"id_regiao": "regiao_olhos", "ativa": True, "bloqueada": False, "centro_x": 0.5, "centro_y": 0.5, "raio_x": 0.25, "raio_y": 0.25, "tracos": []}],
+            mapa_protecao=mapa_prot,
+            params_detalhes={"lado_minimo_px": 6, "contraste_minimo_std": 3.5},
+        )
+        self.assertFalse(res_det_recusa["executado"])
+
+        # 4. Ponte IA local honesta: catálogo auditado completo + executou=False quando ausente
+        diag = inspecionar_capacidade_ia_local()
+        ids_mod = {m["id"] for m in MODELOS_IA_LOCAL_AVALIADOS}
+        for req_id in (
+            "mediapipe_multiclass_segmenter",
+            "mediapipe_hair_segmenter",
+            "realesrgan_compact_onnx",
+            "gfpgan_v14_onnx",
+            "difusao_sam_hrfae_fran",
+        ):
+            self.assertIn(req_id, ids_mod)
+        self.assertGreaterEqual(len(diag["modelos_avaliados"]), 4)
+        self.assertIn("licenca", diag["modelos_avaliados"][0])
+        seg_tflite = executar_segmentacao_multiclasse_tflite(grade_tex)
+        self.assertFalse(seg_tflite["executou"])
+        onnx_tiles = executar_restauracao_onnx_por_blocos(grade_tex, tamanho_tile=128)
+        self.assertFalse(onnx_tiles["executou"])
+
+    def test_35_etapa5_avaliador_4_dimensoes_jacobiano_transicoes_e_catalogo(self) -> None:
+        from app.customization_center import CentralPersonalizacao
+        from app.engines_manager import GerenciadorMotores
+        from app.function_catalog import CatalogoFuncionalCompleto
+        from app.joints_manager import GerenciadorArticulacoes
+        from app.masks_manager import GerenciadorMascaras
+        from app.reports_manager import formatar_relatorio_tecnico_texto
+        from app.zip_exporter import gerar_pacote_completo_zip
+        from engine.age_engine import generate_age_image
+        from engine.quality_evaluator import (
+            avaliar_integridade_malha_jacobiano,
+            avaliar_qualidade_transformacao,
+        )
+
+        w, h = 44, 44
+        # 1. Detector de dobras de malha (Jacobiano negativo)
+        dx_limpo = [[0.15 for _ in range(w)] for _ in range(h)]
+        dy_limpo = [[0.15 for _ in range(w)] for _ in range(h)]
+        jac_limpo = avaliar_integridade_malha_jacobiano(campo_dx=dx_limpo, campo_dy=dy_limpo, largura=w, altura=h)
+        self.assertEqual(jac_limpo["dobras_jacobiano_negativo"], 0)
+        self.assertGreater(jac_limpo["jacobiano_minimo"], 0.5)
+
+        dx_dobra = [[0.0 for _ in range(w)] for _ in range(h)]
+        dy_dobra = [[0.0 for _ in range(w)] for _ in range(h)]
+        for y in range(10, 26):
+            for x in range(10, 26):
+                # Inversão abrupta de deslocamento provoca derivada < -1 (Jacobiano <= 0)
+                dx_dobra[y][x] = -3.2 * (x - 16)
+        jac_dobra = avaliar_integridade_malha_jacobiano(campo_dx=dx_dobra, campo_dy=dy_dobra, largura=w, altura=h)
+        self.assertGreater(jac_dobra["dobras_jacobiano_negativo"], 0)
+        self.assertLessEqual(jac_dobra["jacobiano_minimo"], 0.0)
+
+        # 2. Avaliador em 4 dimensões + alerta explícito de qualidade baixa
+        g_orig = [[[140.0 + ((x + y) % 7), 110.0, 95.0] for x in range(w)] for y in range(h)]
+        g_edit = [[[142.0 + ((x + y) % 7), 112.0, 97.0] if (12 <= x <= 32 and 12 <= y <= 32) else list(g_orig[y][x]) for x in range(w)] for y in range(h)]
+        m_edit = [[1.0 if (12 <= x <= 32 and 12 <= y <= 32) else 0.0 for x in range(w)] for y in range(h)]
+        m_prot = [[1.0 if (y < 4 and x < 4) else 0.0 for x in range(w)] for y in range(h)]
+
+        av_ok = avaliar_qualidade_transformacao(
+            grade_original=g_orig,
+            grade_final=g_edit,
+            largura=w,
+            altura=h,
+            mapa_editavel=m_edit,
+            mapa_protecao=m_prot,
+            tempo_ms=12.0,
+            analise_mediapipe={"detectado": True, "confianca_media": 0.91},
+            campo_dx=dx_limpo,
+            campo_dy=dy_limpo,
+        )
+        dims = av_ok["pontuacao_dimensoes"]
+        self.assertIn("confianca_deteccao", dims)
+        self.assertIn("qualidade_segmentacao", dims)
+        self.assertIn("qualidade_transformacao", dims)
+        self.assertIn("preservacao_identidade", dims)
+        self.assertFalse(av_ok["alerta_qualidade_baixa"])
+        self.assertEqual(av_ok["integridade_malha"]["vazamento_fora_mascara_px"], 0)
+
+        av_alerta = avaliar_qualidade_transformacao(
+            grade_original=g_orig,
+            grade_final=g_edit,
+            largura=w,
+            altura=h,
+            mapa_editavel=m_edit,
+            mapa_protecao=m_prot,
+            tempo_ms=12.0,
+            campo_dx=dx_dobra,
+            campo_dy=dy_dobra,
+        )
+        self.assertTrue(av_alerta["alerta_qualidade_baixa"])
+        self.assertGreater(len(av_alerta["motivos_alerta_qualidade"]), 0)
+
+        # 3. Transições reais 46->18, 30->20, 20->40 e 40->60 no pipeline completo
+        grade_full = [[[32.0, 42.0, 74.0] for _ in range(w)] for _ in range(h)]
+        for y in range(4, 40):
+            for x in range(10, 34):
+                poro = 3.0 if ((x * y) % 2 == 0) else -2.0
+                if y < 10:
+                    grade_full[y][x] = [55.0 + (x % 5) * 14.0, 42.0, 35.0]  # Cabelo + fios claros
+                elif y < 22:
+                    grade_full[y][x] = [206.0 + poro, 160.0, 130.0]  # Rosto
+                else:
+                    grade_full[y][x] = [178.0 + poro, 134.0, 108.0]  # Tronco/corpo
+
+        ger_m = GerenciadorMascaras(w, h)
+        ger_m.aplicar_traco_pincel("cabelo_contorno", 0.50, 0.16, "pincel_criacao", 8)
+        ger_m.aplicar_traco_pincel("pele_rosto", 0.50, 0.36, "pincel_criacao", 10)
+        ger_m.aplicar_traco_pincel("regiao_olhos", 0.50, 0.34, "pincel_criacao", 6)
+        ger_m.aplicar_traco_pincel("tronco", 0.50, 0.68, "pincel_criacao", 11)
+        ger_m.configurar_protecao_e_margens("mao_esquerda", bloqueada=True, margem_px=2)
+        ger_m.mascaras["mao_esquerda"].centro_x = 0.06
+        ger_m.mascaras["mao_esquerda"].centro_y = 0.06
+        ger_m.mascaras["mao_esquerda"].raio_x = 0.06
+        ger_m.mascaras["mao_esquerda"].raio_y = 0.06
+        arts = GerenciadorArticulacoes().exportar_para_motor()
+
+        for orig_age, dest_age, dir_esp in [
+            (46, 18, "rejuvenescimento"),
+            (30, 20, "rejuvenescimento"),
+            (20, 40, "envelhecimento"),
+            (40, 60, "envelhecimento"),
+        ]:
+            resp = generate_age_image(
+                photo=grade_full,
+                source_age=orig_age,
+                target_age=dest_age,
+                masks=ger_m.exportar_para_motor(),
+                joints=arts,
+                options={"intensidade_global": 1.0, "postura": "frente"},
+            )
+            self.assertTrue(resp["sucesso"], msg=f"Erro {orig_age}->{dest_age}: {resp.get('relatorio_erro')}")
+            rel = resp["relatorio_tecnico"]
+            self.assertEqual(rel["direcao_etaria"], dir_esp)
+            self.assertEqual(rel["avaliacao_qualidade"]["pixels_bloqueados_alterados"], 0)
+            self.assertIn("pontuacao_dimensoes", rel["avaliacao_qualidade"])
+            self.assertIn("integridade_malha", rel["avaliacao_qualidade"])
+            self.assertIn("Dimensões: detecção=", formatar_relatorio_tecnico_texto(rel))
+
+        # 4. Motores individuais (todos os 7 módulos), docstrings de 11 pontos, catálogo e pacote ZIP
+        gm = GerenciadorMotores()
+        for mod_id in (
+            "segmentacao",
+            "rejuvenescimento_facial",
+            "reconstrucao_pele",
+            "cabelo",
+            "proporcoes_corporais",
+            "reconstrucao_detalhes",
+            "ia_local",
+        ):
+            t_mod = gm.testar_modulo(mod_id)
+            self.assertTrue(t_mod["aprovado"], msg=f"Falha no módulo {mod_id}: {t_mod}")
+
+        central = CentralPersonalizacao()
+        for arq in (
+            "engine/skin_reconstruction.py",
+            "engine/hair_engine.py",
+            "engine/detail_reconstruction.py",
+            "engine/local_ai_bridge.py",
+            "engine/quality_evaluator.py",
+        ):
+            insp = central.inspecionar_arquivo_detalhado(arq)
+            funcoes = insp.get("funcoes_detalhadas", [])
+            self.assertGreater(len(funcoes), 0)
+            for fn in funcoes:
+                sec = fn.get("secoes_doc", {})
+                self.assertEqual(len(sec), 11, msg=f"Docstring incompleta em {arq}::{fn.get('nome')}: {list(sec.keys())}")
+
+        cat = CatalogoFuncionalCompleto()
+        ids_cat = {fn["id"] for c in cat.listar_catalogo_completo()["categorias"] for fn in c["funcoes"]}
+        for sym_id in ("B.22", "B.23", "F.12", "F.16", "F.17", "F.18", "G.13", "G.18", "G.19"):
+            self.assertIn(sym_id, ids_cat)
+            det = cat.obter_detalhe_funcao(sym_id)
+            self.assertTrue(det["implementada"], msg=f"{sym_id} não marcada como implementada")
+            self.assertTrue(det["codigo_funcao"].strip(), msg=f"Snippet vazio em {sym_id}")
+
+        zip_path = gerar_pacote_completo_zip()
+        self.assertTrue(os.path.exists(zip_path))
+
 
 if __name__ == "__main__":
     unittest.main()

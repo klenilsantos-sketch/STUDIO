@@ -49,28 +49,30 @@
     "reconstrucao_pele": {
       "id": "reconstrucao_pele",
       "nome": "Motor de Reconstrução e Tratamento de Pele",
-      "finalidade": "Uniformizar tonalidades, atenuar manchas, reparar pequenas imperfeições locais e suavizar transições sem aspecto plástico.",
+      "finalidade": "Uniformizar tonalidades em macro-escala Lab/YCbCr (rosto↔pescoço↔corpo) mantendo poros, atenuar manchas, reparar pontos locais e suavizar transições.",
       "estado": "ativo",
       "habilitado": true,
-      "tecnologia": "Filtro Bilateral Preservador de Poros + YCbCr + Inpainting por Anel",
-      "biblioteca_modelo": "Python / NumPy",
+      "tecnologia": "Harmonização Macro Lab/YCbCr + Filtro Bilateral Preservador de Poros + Inpainting por Anel",
+      "biblioteca_modelo": "Python / NumPy / OpenCV",
       "compatibilidade_android": "100% compatível em CPU Android",
       "arquivo_codigo": "engine/skin_reconstruction.py",
       "parametros": {
         "uniformizacao_tom": 0.55,
         "suavizacao_bilateral": 0.45,
         "reducao_manchas": 0.52,
-        "preservacao_textura": 0.82
+        "preservacao_textura": 0.82,
+        "equalizacao_iluminacao": 0.38,
+        "harmonizacao_macro_tom": 0.45
       }
     },
     "cabelo": {
       "id": "cabelo",
       "nome": "Motor de Cabelo",
-      "finalidade": "Ajustar volume, contorno, tonalidade/pigmentação (incluindo redução de fios brancos preservando brilho) e definição de fios.",
+      "finalidade": "Ajustar volume, contorno, tonalidade/fios brancos ou prateamento progressivo preservando brilho especular e nitidez direcional por tensor de estrutura.",
       "estado": "ativo",
       "habilitado": true,
-      "tecnologia": "Remapeamento Capilar + Crominância Preservando Brilho Especular + Passa-Alta",
-      "biblioteca_modelo": "Python / NumPy",
+      "tecnologia": "Tensor de Estrutura (Orientação de Fios) + Remapeamento Capilar + Crominância Especular",
+      "biblioteca_modelo": "Python / NumPy / OpenCV",
       "compatibilidade_android": "100% compatível em CPU Android",
       "arquivo_codigo": "engine/hair_engine.py",
       "parametros": {
@@ -104,11 +106,11 @@
     "reconstrucao_detalhes": {
       "id": "reconstrucao_detalhes",
       "nome": "Motor de Reconstrução de Detalhes",
-      "finalidade": "Reforçar definição de olhos, sobrancelhas, nariz, lábios, orelhas, mãos e pés apenas quando houver informação real nos pixels.",
+      "finalidade": "Reforçar definição multiescala (micro-bordas 3x3 + contraste médio 5x5) de olhos, sobrancelhas, nariz, lábios, orelhas, mãos e pés apenas quando houver informação real nos pixels.",
       "estado": "ativo",
       "habilitado": true,
-      "tecnologia": "Realce Adaptativo Anti-Ruído com Auditoria Anti-Alucinação",
-      "biblioteca_modelo": "Python / NumPy",
+      "tecnologia": "Realce Multiescala + Coring Anti-Ruído com Auditoria Anti-Alucinação",
+      "biblioteca_modelo": "Python / NumPy / scikit-image",
       "compatibilidade_android": "100% compatível em CPU Android",
       "arquivo_codigo": "engine/detail_reconstruction.py",
       "parametros": {
@@ -122,10 +124,10 @@
     "ia_local": {
       "id": "ia_local",
       "nome": "Ponte de IA Local Compacta (ONNX / TFLite)",
-      "finalidade": "Executar opcionalmente modelos neurais compactos (.onnx/.tflite) em CPU quando instalados; nunca simula IA.",
+      "finalidade": "Executar opcionalmente segmentação multiclasse (selfie_multiclass_256x256.tflite / hair_segmenter.tflite) e restauração por tiles (realesr-general-x4v3.onnx / GFPGANv1.4.onnx) sem simular IA.",
       "estado": "aguardando_modelo_ou_runtime",
       "habilitado": false,
-      "tecnologia": "Inferência Neural Local em CPU (ONNX Runtime / TFLite)",
+      "tecnologia": "Segmentação TFLite 6 Classes + Restauração ONNX por Blocos (Tiles)",
       "biblioteca_modelo": "onnxruntime / tflite-runtime + arquivo em models/local_ai/",
       "compatibilidade_android": "Compatível apenas em ARM64 (>= 3 GB RAM) se empacotado no APK",
       "arquivo_codigo": "engine/local_ai_bridge.py",

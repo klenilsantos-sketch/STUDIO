@@ -133,6 +133,8 @@ CATALOGO_CURADO: List[Dict[str, Any]] = [
     _spec("B.19", "B", "Gerenciamento dos modelos locais de IA", "Audita runtimes neurais e arquivos de pesos .onnx/.tflite presentes em models/local_ai/.", "engine/local_ai_bridge.py", "inspecionar_capacidade_ia_local", "funcao_python"),
     _spec("B.20", "B", "Integração com ONNX Runtime e TensorFlow Lite", "Executa inferência neural local via ONNX Runtime / TFLite quando runtime e pesos existem (sem simular IA).", "engine/local_ai_bridge.py", "executar_inferencia_ia_local_se_disponivel", "funcao_python", modo_execucao="parcial_dependencia_opcional", obs="Executável se runtime (onnxruntime/tflite_runtime) e arquivo em models/local_ai/ estiverem instalados; MediaPipe já utiliza seus .tflite nativamente."),
     _spec("B.21", "B", "Extração de âncoras faciais dos 478 marcos", "Calcula âncoras normalizadas de testa, olheiras, pés de galinha, zigomático, nasolabial, mandíbula, queixo, pescoço e identidade fixa a partir da malha FaceMesh.", "engine/vision_mediapipe.py", "extrair_ancoras_478_norm", "funcao_python"),
+    _spec("B.22", "B", "Segmentação multiclasse TFLite (6 classes)", "Executa selfie_multiclass_256x256.tflite ou hair_segmenter.tflite exclusivamente quando runtime TFLite e pesos existem.", "engine/local_ai_bridge.py", "executar_segmentacao_multiclasse_tflite", "funcao_python", modo_execucao="parcial_dependencia_opcional", obs="Executável quando tflite_runtime/ai_edge_litert e o arquivo .tflite existem em models/local_ai/."),
+    _spec("B.23", "B", "Restauração neural ONNX por blocos (tiles)", "Executa realesr-general-x4v3.onnx ou GFPGANv1.4.onnx em recortes 128-256 px quando onnxruntime e pesos existem.", "engine/local_ai_bridge.py", "executar_restauracao_onnx_por_blocos", "funcao_python", modo_execucao="parcial_dependencia_opcional", obs="Executável por blocos apenas quando onnxruntime e arquivo .onnx existem em models/local_ai/."),
 
     # ==========================================================================
     # C. SISTEMA AUTOMÁTICO DE MÁSCARAS (1..25)
@@ -224,13 +226,16 @@ CATALOGO_CURADO: List[Dict[str, Any]] = [
     _spec("F.9", "F", "Motor de cabelo", "Executa tratamento bidirecional de cor/volume capilar e contorno de cabelo.", "engine/hair_engine.py", "executar_motor_cabelo", "funcao_python"),
     _spec("F.10", "F", "Reconstrução de fios", "Ajusta volume capilar e define nitidez real dos fios por remapeamento.", "engine/hair_engine.py", "ajustar_volume_capilar", "funcao_python"),
     _spec("F.11", "F", "Tratamento de cabelos grisalhos", "Detecta regiões capilares e fios brancos/brilho especular para redução ou prateamento progressivo.", "engine/segmentation.py", "detectar_regioes_capilares", "funcao_python"),
-    _spec("F.12", "F", "Ajuste de brilho e textura capilar", "Preserva brilho especular natural e aplica máscara passa-alta sobre o cabelo.", "engine/hair_engine.py", "executar_motor_cabelo", "trecho_python", marcadores=("if definicao > 0.01", "brilho_especular")),
-    _spec("F.13", "F", "Avaliador de qualidade facial", "Mede preservação de poros, SSIM/identidade estrutural, suavidade de transições e iluminação.", "engine/quality_evaluator.py", "avaliar_qualidade_transformacao", "funcao_python"),
+    _spec("F.12", "F", "Ajuste de brilho e textura capilar", "Preserva brilho especular natural e aplica realce direcional ao longo da orientação real dos fios.", "engine/hair_engine.py", "realcar_fios_direcional", "funcao_python"),
+    _spec("F.13", "F", "Avaliador de qualidade facial", "Mede preservação de poros, SSIM/identidade estrutural, suavidade de transições e iluminação em 4 dimensões.", "engine/quality_evaluator.py", "avaliar_qualidade_transformacao", "funcao_python"),
     _spec("F.14", "F", "Decomposição fotométrica facial em 3 escalas", "Separa poros finos, sulcos/rugas médios e iluminação/tônus macro por banda espacial em CPU.", "engine/facial_rejuvenation.py", "calcular_decomposicao_fotometrica_3_escalas", "funcao_python"),
     _spec("F.15", "F", "Campo contínuo IDW de deformação facial por marcos", "Aplica remapeamento contínuo guiado por âncoras de mandíbula, zigomático, queixo e pescoço travando olhos, nariz e lábios.", "engine/facial_rejuvenation.py", "aplicar_deformacao_facial_por_marcos", "funcao_python"),
+    _spec("F.16", "F", "Harmonização macro Lab/YCbCr rosto↔pescoço↔corpo", "Alinha tonalidade e luminância em macro-escala entre rosto, pescoço e corpo preservando micro-poros intactos.", "engine/skin_reconstruction.py", "equalizar_macro_iluminacao_rosto_corpo", "funcao_python"),
+    _spec("F.17", "F", "Tensor de estrutura para orientação de fios capilares", "Calcula Jxx, Jyy, Jxy, ângulo tangente dominante e coerência direcional local dos fios.", "engine/hair_engine.py", "calcular_orientacao_fios_tensor", "funcao_python"),
+    _spec("F.18", "F", "Realce direcional anisotrópico de cabelo", "Aumenta definição transversal entre fios e suaviza falhas ao longo da orientação dominante preservando reflexos.", "engine/hair_engine.py", "realcar_fios_direcional", "funcao_python"),
 
     # ==========================================================================
-    # G. PROCESSAMENTO E QUALIDADE DE IMAGEM (1..15)
+    # G. PROCESSAMENTO E QUALIDADE DE IMAGEM (1..19)
     # ==========================================================================
     _spec("G.1", "G", "Processamento de imagem com Pillow", "Abre fotografias corrigindo orientação EXIF em RGB sem distorção de cores.", "engine/age_model.py", "abrir_fotografia_pillow", "funcao_python"),
     _spec("G.2", "G", "Processamento com OpenCV", "Converte matrizes e realiza remapeamentos geométricos rápidos (cv2.remap) e filtros em CPU.", "engine/segmentation.py", "converter_imagem_para_array_float", "funcao_python"),
@@ -240,15 +245,17 @@ CATALOGO_CURADO: List[Dict[str, Any]] = [
     _spec("G.6", "G", "Redimensionamento de imagem", "Limita resolução máxima de trabalho para proteger RAM na CPU Android e preserva dimensões finais.", "engine/age_model.py", "verificar_resolucao_trabalho", "funcao_python"),
     _spec("G.7", "G", "Correção de contornos", "Suaviza bordas e transições entre áreas editadas e preservadas sem halo artificial.", "engine/skin_reconstruction.py", "suavizar_transicao_bordas", "funcao_python"),
     _spec("G.8", "G", "Redução de artefatos", "Reduz manchas pontuais e ruídos localizados usando inpainting TELEA e blending ponderado.", "engine/skin_reconstruction.py", "reconstruir_pequenas_manchas_locais", "funcao_python"),
-    _spec("G.9", "G", "Reconstrução de detalhes", "Aplica nitidez apenas em regiões aprovadas pela verificação de sinal real.", "engine/detail_reconstruction.py", "executar_reconstrucao_detalhes", "funcao_python"),
+    _spec("G.9", "G", "Reconstrução de detalhes", "Aplica nitidez multiescala apenas em regiões aprovadas pela verificação de sinal real.", "engine/detail_reconstruction.py", "executar_reconstrucao_detalhes", "funcao_python"),
     _spec("G.10", "G", "Preservação de resolução", "Salva o resultado final em PNG/JPEG com preservação máxima de qualidade e perfil de cor.", "engine/age_model.py", "salvar_fotografia_pillow", "funcao_python"),
-    _spec("G.11", "G", "Avaliação de qualidade", "Gera pontuação geral, classificação e observações honestas de qualidade da saída.", "engine/quality_evaluator.py", "avaliar_qualidade_transformacao", "funcao_python"),
+    _spec("G.11", "G", "Avaliação de qualidade", "Gera pontuação geral, 4 dimensões independentes, alertas e observações honestas de qualidade da saída.", "engine/quality_evaluator.py", "avaliar_qualidade_transformacao", "funcao_python"),
     _spec("G.12", "G", "Avaliação de similaridade", "Calcula luminância e SSIM estrutural entre foto original e processada.", "engine/quality_evaluator.py", "_luma", "funcao_python"),
-    _spec("G.13", "G", "Controle de nitidez", "Controla ganho de microdetalhes de olhos/lábios com teto seguro anti-artefato.", "engine/detail_reconstruction.py", "executar_reconstrucao_detalhes", "trecho_python", marcadores=("nitidez_base =", "suavizacao_transicoes")),
+    _spec("G.13", "G", "Controle de nitidez", "Controla ganho de microdetalhes de olhos/lábios com coring anti-ruído em banda fina e média.", "engine/detail_reconstruction.py", "aplicar_realce_multiescala_conservador", "funcao_python"),
     _spec("G.14", "G", "Controle de textura", "Preserva poros na banda de alta frequência durante a reconstrução facial e cutânea.", "engine/facial_rejuvenation.py", "separar_frequencias_faciais", "funcao_python"),
     _spec("G.15", "G", "Controle de ruído", "Controla suavização bilateral preservando bordas e evitando aspecto artificial.", "engine/skin_reconstruction.py", "filtro_bilateral_preservando_poros", "funcao_python"),
     _spec("G.16", "G", "Redimensionamento adaptativo de trabalho", "Reduz proporcionalmente fotos muito grandes para o teto do perfil CPU antes de alocar grades float32.", "engine/age_model.py", "redimensionar_trabalho_adaptativo", "funcao_python"),
     _spec("G.17", "G", "Liberação progressiva de buffers RAM", "Executa coleta controlada de buffers intermediários entre etapas pesadas para reduzir pico de RAM.", "engine/age_model.py", "liberar_buffers_cpu", "funcao_python"),
+    _spec("G.18", "G", "Realce multiescala conservador de detalhes", "Combina micro-bordas 3x3 e contraste médio 5x5 com coring anti-ruído após validar informação suficiente.", "engine/detail_reconstruction.py", "aplicar_realce_multiescala_conservador", "funcao_python"),
+    _spec("G.19", "G", "Auditoria de integridade da malha por Jacobiano", "Calcula determinante Jacobiano 2D para detectar dobras ou inversões geométricas nas deformações.", "engine/quality_evaluator.py", "avaliar_integridade_malha_jacobiano", "funcao_python"),
 
     # ==========================================================================
     # H. RESTRIÇÕES E REGRAS DE PROCESSAMENTO (1..16)

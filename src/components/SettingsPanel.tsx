@@ -88,7 +88,9 @@ const ROTULOS_PARAMETRO_MOTOR: Record<string, string> = {
   acentuacao_vincos_envelhecimento: 'Acentuação de vincos (envelh.)',
   profundidade_sulco_envelhecimento: 'Profundidade sulco (envelh.)',
   equalizacao_iluminacao: 'Equalização de iluminação',
+  harmonizacao_macro_tom: 'Harmonização macro rosto↔corpo',
   prateamento_progressivo: 'Prateamento progressivo',
+  blocos_inferencia_onnx: 'Tamanho do bloco ONNX (px)',
   elasticidade_cutanea: 'Elasticidade cutânea',
   densidade_poros: 'Densidade natural de poros',
   luminosidade_pele: 'Luminosidade da pele',
@@ -925,7 +927,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                   </div>
 
                   {motor.diagnostico_ia_local && (
-                    <div className="rounded-lg border border-amber-200 dark:border-amber-900 bg-amber-50/70 dark:bg-amber-950/30 p-2.5 text-[11px] space-y-1.5 text-amber-900 dark:text-amber-200">
+                    <div className="rounded-lg border border-amber-200 dark:border-amber-900 bg-amber-50/70 dark:bg-amber-950/30 p-2.5 text-[11px] space-y-2 text-amber-900 dark:text-amber-200">
                       <div className="font-semibold">
                         Diagnóstico honesto da Ponte IA Local:
                       </div>
@@ -935,6 +937,43 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                         modelos em models/local_ai/: {motor.diagnostico_ia_local.modelos_encontrados.length}
                       </div>
                       <div>{motor.diagnostico_ia_local.mensagem}</div>
+                      {motor.diagnostico_ia_local.modelos_avaliados &&
+                        motor.diagnostico_ia_local.modelos_avaliados.length > 0 && (
+                          <div className="pt-1.5 border-t border-amber-200/70 dark:border-amber-900/60 space-y-1.5">
+                            <div className="font-semibold text-[10px] uppercase tracking-wide">
+                              Catálogo real auditado (licença, peso, RAM e compatibilidade CPU):
+                            </div>
+                            <div className="grid grid-cols-1 gap-1.5">
+                              {motor.diagnostico_ia_local.modelos_avaliados.map((mod) => (
+                                <div
+                                  key={mod.id}
+                                  className="rounded border border-amber-200/80 dark:border-amber-900/60 bg-white/70 dark:bg-slate-900/50 p-2 text-[10px] space-y-0.5"
+                                >
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <span className="font-semibold text-neutral-900 dark:text-slate-100">
+                                      {mod.nome}
+                                    </span>
+                                    <span
+                                      className={`font-mono font-medium ${
+                                        mod.viavel_android_cpu
+                                          ? 'text-emerald-700 dark:text-emerald-300'
+                                          : 'text-red-700 dark:text-red-300'
+                                      }`}
+                                    >
+                                      {mod.viavel_android_cpu ? 'Viável Android CPU' : 'Inviável Android CPU'} ·{' '}
+                                      {mod.presente_em_disco ? `Instalado (${mod.tamanho_real_mb} MB)` : 'Peso ausente'}
+                                    </span>
+                                  </div>
+                                  <div className="font-mono text-neutral-600 dark:text-slate-400">
+                                    {mod.caminho_esperado || mod.arquivo_esperado || mod.id} · Lic:{' '}
+                                    {mod.licenca || '—'} · Disco: ~{mod.tamanho_estimado_mb} MB · RAM: ~{mod.ram_estimada_mb} MB
+                                  </div>
+                                  <div className="text-neutral-700 dark:text-slate-300">{mod.descricao}</div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
                       {motor.diagnostico_ia_local.matriz_capacidades && (
                         <div className="pt-1.5 border-t border-amber-200/70 dark:border-amber-900/60 space-y-1 text-[10px]">
                           <div>

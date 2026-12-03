@@ -619,6 +619,25 @@ async function startServer() {
     }
   });
 
+  // Servir arquivos locais do MediaPipe Tasks Vision (WASM e modelos .task) antes do fallback SPA
+  const mediapipePublicDir = path.join(ROOT_DIR, 'public', 'mediapipe');
+  if (fs.existsSync(mediapipePublicDir)) {
+    app.use(
+      '/mediapipe',
+      express.static(mediapipePublicDir, {
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('.wasm')) {
+            res.setHeader('Content-Type', 'application/wasm');
+          } else if (filePath.endsWith('.js')) {
+            res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+          } else if (filePath.endsWith('.task')) {
+            res.setHeader('Content-Type', 'application/octet-stream');
+          }
+        },
+      }),
+    );
+  }
+
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
       server: { middlewareMode: true },
